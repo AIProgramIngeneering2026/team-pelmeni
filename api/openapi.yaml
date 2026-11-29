@@ -1,0 +1,135 @@
+openapi: 3.0.3
+info:
+  title: RoomBook API
+  version: 1.0.0
+  description: |
+    Тонкий HTTP-слой над доменным ядром. Правила переходов — в Job;
+    идемпотентность — в Dispatcher (если подключён store).
+servers:
+  - url: http://localhost:8000
+
+paths:
+  /jobs:
+    post:
+      summary: Создать бронь (Job)
+      operationId: createJob
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+          required: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+      responses:
+        '201': { $ref: '#/components/responses/Job' }
+        '200': { $ref: '#/components/responses/Job' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+
+  /jobs/{job_id}:
+    get:
+      summary: Состояние Job
+      operationId: getJob
+      parameters:
+        - in: path
+          name: job_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { $ref: '#/components/responses/Job' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+
+  /jobs/{job_id}/result:
+    get:
+      summary: Результат Job (когда терминален)
+      operationId: getJobResult
+      parameters:
+        - in: path
+          name: job_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Результат операции
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobResult' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+
+components:
+  responses:
+    Job:
+      description: Job
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Job' }
+    Error:
+      description: Единый формат ошибки
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    JobState:
+      type: string
+      enum: [PENDING_CONFIRMATION, CONFIRMED, CANCELLED, COMPLETED]
+
+    Job:
+      type: object
+      required: [id, state, start_at, end_at]
+      properties:
+        id: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/JobState' }
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        room_id: { type: string, format: uuid, nullable: true }
+
+    JobResult:
+      type: object
+      required: [job, result]
+      properties:
+        job: { $ref: '#/components/schemas/Job' }
+        result:
+          type: object
+          additionalProperties: true
+
+    CreateBookingRequest:
+      type: object
+      required: [room_id, start_at, end_at, topic]
+      additionalProperties: false
+      properties:
+        room_id: { type: string, format: uuid }
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        topic: { type: string, minLength: 1 }
+
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        field: { type: string, nullable: true }
+        code: { type: string }
+        message: { type: string }
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details, correlation_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: array
+              items: { $ref: '#/components/schemas/ErrorDetail' }
+            conflicting_booking_id: { type: string, format: uuid, nullable: true }
+            correlation_id: { type: string, format: uuid }
