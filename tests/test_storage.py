@@ -47,27 +47,37 @@ def test_job_survives_restart(db):
 
 
 def test_state_and_history_atomic_on_failure(db, monkeypatch):
-    """Если update_state упадёт — не должно остаться ни новой брони, ни истории."""
+    """Если update_state упадёт — не должно остаться ни нового статуса, ни истории."""
     path, dispatcher = db
     actor = uuid.uuid4()
     body = _body(FIXED_ROOM)
 
-    # Заставляем update_state упасть
+    # 1. Создаем реальную бронь
+    out = dispatcher.dispatch("create_booking", body, _ctx(actor))
+    job_id = out.data["id"]
+    
+    # В истории уже есть 1 запись: "created"
+    
+    # 2. Заставляем update_state упасть
     from storage import jobs as jobs_module
     def boom(*a, **kw):
         raise RuntimeError("simulated failure")
-    monkeypatch.setattr(jobs_module.SqliteJobRepository,
-                        "update_state", boom)
+    monkeypatch.setattr(jobs_module.SqliteJobRepository, "update_state", boom)
 
-    with pytest.raises(ToolError) as caught:
-        dispatcher.dispatch("cancel_booking",  # брони ещё нет — сначала создадим
-                            {"id": str(uuid.uuid4())}, _ctx(actor))
-    # NOT_FOUND, но главное — БД консистентна; проверяем counts
+    # 3. Пытаемся отменить (ожидаем ошибку INTERNAL_ERROR, так как boom бросает RuntimeError)
+    with pytest.raises(ToolError) as exc_info:
+        dispatcher.dispatch("cancel_booking", {"id": job_id}, _ctx(actor))
+    assert exc_info.value.code == "INTERNAL_ERROR"
+        
+    # 4. Проверяем БД
     with SqliteUnitOfWork(path) as uow:
-        assert uow._conn.execute(
-            "SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
-        assert uow._conn.execute(
-            "SELECT COUNT(*) FROM booking_history").fetchone()[0] == 0
+        # Статус брони должен остаться прежним (откатилось)
+        row = uow._conn.execute("SELECT state FROM bookings WHERE id=?", (job_id,)).fetchone()
+        assert row["state"] == "PENDING_CONFIRMATION", "Статус не должен измениться при ошибке"
+        
+        # История должна содержать только 1 запись (создание), отмены там быть не должно
+        count = uow._conn.execute("SELECT COUNT(*) FROM booking_history").fetchone()[0]
+        assert count == 1, "Запись об отмене не должна появиться при ошибке"
 
 
 def test_idempotency_replay_after_restart(db):
