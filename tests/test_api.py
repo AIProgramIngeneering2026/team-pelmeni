@@ -22,15 +22,19 @@ from api.main import build_dispatcher
 from pelmeni.dispatcher import ToolError
 
 
-@pytest.fixture(autouse=True)
-def reset_dispatcher():
-    """Пересобираем dispatcher перед каждым тестом.
 
-    Это очищает in-memory репозиторий, чтобы брони из одного теста
-    не вызывали конфликт (409) в другом.
-    """
-    app_module.dispatcher = build_dispatcher()
+FIXED_ROOM_ID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
+
+@pytest.fixture(autouse=True)
+def fresh_db(tmp_path):
+    db = tmp_path / "test.sqlite3"
+    app_module.dispatcher = build_dispatcher(db_path=db)
     yield
+
+
+@pytest.fixture
+def room_id(fresh_db):
+    return FIXED_ROOM_ID
 
 
 @pytest.fixture
@@ -44,12 +48,6 @@ def fresh_db(tmp_path):
     db = tmp_path / "test.sqlite3"
     app_module.dispatcher = build_dispatcher(db_path=db)
     yield
-
-
-@pytest.fixture
-def room_id(fresh_db):
-    """Комнату создаём через миграцию/сидинг; ID фиксирован."""
-    return FIXED_ROOM_ID
 
 
 def _valid_body(room_id: uuid.UUID) -> dict:
