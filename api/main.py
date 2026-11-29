@@ -11,6 +11,7 @@ from pelmeni.tools import (
     ConfirmBookingTool,
     CreateBookingTool,
     ListOwnBookingsTool,
+    GetOwnBookingTool,
     RescheduleBookingTool,
 )
 
@@ -19,8 +20,7 @@ from storage.db import SqliteUnitOfWork
 from storage.migrations import upgrade
 from storage.proxy import JobsProxy, RoomsProxy
 
-import api.app as app_module
-from api.app import app
+from api.app import create_app
 
 
 def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
@@ -45,6 +45,7 @@ def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
     registry.register("create_booking", CreateBookingTool(jobs_proxy, rooms_proxy, clock))
     registry.register("confirm_booking", ConfirmBookingTool(jobs_proxy, clock))
     registry.register("cancel_booking", CancelBookingTool(jobs_proxy, clock))
+    registry.register("get_own_booking", GetOwnBookingTool(jobs_proxy))
     registry.register("list_own_bookings", ListOwnBookingsTool(jobs_proxy))
     registry.register("reschedule_booking", RescheduleBookingTool(jobs_proxy, rooms_proxy, clock))
 
@@ -52,5 +53,6 @@ def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
     return Dispatcher(registry=registry, uow_factory=uow_factory)
 
 
-# Инициализация для продакшена / dev-сервера
-app_module.dispatcher = build_dispatcher()
+def build_app():
+    """Миграции и сборка выполняются при запуске, а не при импорте."""
+    return create_app(build_dispatcher())
