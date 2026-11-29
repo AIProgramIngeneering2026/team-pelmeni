@@ -143,11 +143,16 @@ class Dispatcher:
 
         # 4. Транзакция: Tool + commit атомарно с idempotency.
         try:
+            from storage.current import set_current, reset_current
             with self._uow_factory() as uow:
-                result: ToolResult = tool.execute(request, context)
-                if record is not None:
-                    self._idempotency.complete(record, result.data)
-                uow.commit()
+                token = set_current(uow)
+                try:
+                    result: ToolResult = tool.execute(request, context)
+                    if record is not None:
+                        self._idempotency.complete(record, result.data)   # см. ниже
+                    uow.commit()
+                finally:
+                    reset_current(token)
         except ToolError as exc:
             # Доменная ошибка: изменение не сохраняется.
             if record is not None:
