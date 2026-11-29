@@ -15,6 +15,13 @@ depends_on = None
 
 def upgrade() -> None:
     op.create_table(
+        "rooms",
+        sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("name", sa.String(), nullable=False),
+        sa.Column("capacity", sa.Integer(), nullable=False, server_default="1"),
+        sa.Column("is_available", sa.Integer(), nullable=False, server_default="1"),
+    )
+    op.create_table(
         "bookings",
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("owner_id", sa.String(36), nullable=False),
