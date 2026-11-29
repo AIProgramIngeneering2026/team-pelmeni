@@ -12,8 +12,8 @@ class JobsProxy:
     def list_by_owner(self, owner_id):
         return current().jobs.list_by_owner(owner_id)
 
-    def find_conflict(self, start_at, end_at, *, exclude=None):
-        return current().jobs.find_conflict(start_at, end_at, exclude=exclude)
+    def find_conflict(self, start_at, end_at, *, exclude=None, room_id=None):
+        return current().jobs.find_conflict(start_at, end_at, exclude=exclude, room_id=room_id)
 
     def reschedule(self, job, *, start_at, end_at):
         return current().jobs.reschedule(job, start_at=start_at, end_at=end_at)
