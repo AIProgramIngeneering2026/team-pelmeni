@@ -52,7 +52,7 @@ class FakeJobRepository:
     def __init__(self):
         self.items = {}
 
-    def add(self, job):
+    def add(self, job, *, room_id=None, topic=None):
         self.items[job.id] = job
 
     def get(self, job_id):
@@ -61,8 +61,10 @@ class FakeJobRepository:
     def list_by_owner(self, owner_id):
         return [j for j in self.items.values() if j.owner_id == owner_id]
 
-    def find_conflict(self, start_at, end_at, *, exclude=None):
+    def find_conflict(self, start_at, end_at, *, exclude=None, room_id=None):
         for job in self.items.values():
+            if room_id is not None and job.room_id not in (None, room_id):
+                continue
             if exclude is not None and job.id == exclude:
                 continue
             if job.state in (JobState.CANCELLED, JobState.COMPLETED):
@@ -74,6 +76,12 @@ class FakeJobRepository:
     def reschedule(self, job, *, start_at, end_at):
         # в текущей модели Job сам хранит время и меняет его в
         pass
+
+    def get_version(self, job_id):
+        return 1
+
+    def update_state(self, job, **kwargs):
+        self.items[job.id] = job
 
 
 class FakeRoomRepository:
