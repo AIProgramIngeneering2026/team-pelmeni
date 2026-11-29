@@ -1,0 +1,7 @@
+def add(self, job, *, room_id=None, topic=None, correlation_id=None)
+def get(self, job_id)
+def get_version(self, job_id)
+def list_by_owner(self, owner_id)
+def find_conflict(self, start_at, end_at, *, exclude=None)
+def update_state(self, job, *, expected_version, reason, correlation_id)
+def reschedule(self, job, *, start_at, end_at)
