@@ -12,13 +12,16 @@ from .tool import ToolContext, ToolResult
 # репозитории
 
 class JobRepository(Protocol):
-    def add(self, job: Job) -> None: ...
+    def add(self, job: Job, *, room_id=None, topic=None) -> None: ...
     def get(self, job_id: UUID) -> Job | None: ...
     def list_by_owner(self, owner_id: UUID) -> list[Job]: ...
     def find_conflict(
-        self, start_at: datetime, end_at: datetime, *, exclude: UUID | None = None
+        self, start_at: datetime, end_at: datetime, *, exclude: UUID | None = None,
+        room_id: UUID | None = None,
     ) -> Job | None: ...
     def reschedule(self, job: Job, *, start_at: datetime, end_at: datetime) -> None: ...
+    def get_version(self, job_id: UUID) -> int: ...
+    def update_state(self, job: Job, *, expected_version: int, reason: str, correlation_id: UUID) -> None: ...
 
 
 class Room(Protocol):
@@ -104,6 +107,7 @@ def _require_owner_or_admin(job: Job, context: ToolContext) -> None:
 
 
 def _snapshot(job: Job, room_id: UUID | None = None) -> dict:
+    room_id = room_id if room_id is not None else job.room_id
     data = {"id": str(job.id), "state": job.state.value,
             "start_at": job.start_at.isoformat(), "end_at": job.end_at.isoformat()}
     if room_id is not None:
@@ -138,15 +142,16 @@ class CreateBookingTool:
         if not room.is_available:
             raise ToolError("ROOM_UNAVAILABLE", "Комната недоступна.",
                             [ErrorDetail("room_id", "ROOM_UNAVAILABLE", "Комната недоступна.")])
-        conflict = self._jobs.find_conflict(start_at, end_at)
+        conflict = self._jobs.find_conflict(start_at, end_at, room_id=room_id)
         if conflict is not None:
             raise ToolError("BOOKING_CONFLICT", "Интервал пересекается с бронью.",
                             [ErrorDetail("room_id", "BOOKING_CONFLICT", "Интервал занят.")],
                             conflicting_booking_id=conflict.id,
                             correlation_id=context.correlation_id)
 
-        job = Job(owner_id=context.actor_id, start_at=start_at, end_at=end_at, now=now)
-        self._jobs.add(job)
+        job = Job(owner_id=context.actor_id, start_at=start_at, end_at=end_at, now=now,
+                  room_id=room_id, topic=topic)
+        self._jobs.add(job, room_id=room_id, topic=topic)
         return ToolResult(data=_snapshot(job, room_id))
 
 
@@ -167,6 +172,8 @@ class ConfirmBookingTool:
             job.confirm(actor_id=context.actor_id, now=self._clock())
         except JobError as exc:
             raise _from_job_error(exc, "id") from None
+        self._jobs.update_state(job, expected_version=self._jobs.get_version(job.id),
+                                reason="confirmed", correlation_id=context.correlation_id)
         return ToolResult(data=_snapshot(job))
 
 
@@ -188,6 +195,9 @@ class CancelBookingTool:
             # Админ проходит проверку в Tool; Job.cancel проверяет автора.
             actor = job.owner_id if context.is_admin else context.actor_id
             job.cancel(actor_id=actor, now=self._clock())
+            self._jobs.update_state(job, expected_version=self._jobs.get_version(job.id),
+                                    reason="cancelled", correlation_id=context.correlation_id)
+
         except JobError as exc:
             raise _from_job_error(exc, "id") from None
         return ToolResult(data=_snapshot(job))
@@ -237,7 +247,8 @@ class RescheduleBookingTool:
             if not room.is_available:
                 raise ToolError("ROOM_UNAVAILABLE", "Комната недоступна.",
                                 [ErrorDetail("room_id", "ROOM_UNAVAILABLE", "Комната недоступна.")])
-        conflict = self._jobs.find_conflict(start_at, end_at, exclude=job.id)
+        target_room = new_room_id if new_room_id is not None else job.room_id
+        conflict = self._jobs.find_conflict(start_at, end_at, exclude=job.id, room_id=target_room)
         if conflict is not None:
             raise ToolError("BOOKING_CONFLICT", "Интервал пересекается с бронью.",
                             [ErrorDetail("room_id", "BOOKING_CONFLICT", "Интервал занят.")],
@@ -245,7 +256,7 @@ class RescheduleBookingTool:
                             correlation_id=context.correlation_id)
 
         try:
-            job.reschedule(new_start_at=start_at, new_end_at=end_at, now=now)
+            job.reschedule(new_start_at=start_at, new_end_at=end_at, now=now, room_id=new_room_id)
         except JobError as exc:
             raise _from_job_error(exc, "id") from None
         self._jobs.reschedule(job, start_at=start_at, end_at=end_at)
@@ -310,7 +321,7 @@ class FindAvailableRoomsTool:
 
         available = []
         for room in self._rooms.list_available():
-            if self._jobs.find_conflict(start_at, end_at) is None:
+            if self._jobs.find_conflict(start_at, end_at, room_id=room.id) is None:
                 available.append({"id": str(room.id), "capacity": room.capacity,
                                   "equipment": list(room.equipment)})
         return ToolResult(data={"items": available})

@@ -22,15 +22,13 @@ from api.main import build_dispatcher
 from pelmeni.dispatcher import ToolError
 
 
-@pytest.fixture(autouse=True)
-def reset_dispatcher():
-    """Пересобираем dispatcher перед каждым тестом.
 
-    Это очищает in-memory репозиторий, чтобы брони из одного теста
-    не вызывали конфликт (409) в другом.
-    """
-    app_module.dispatcher = build_dispatcher()
-    yield
+FIXED_ROOM_ID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
+
+
+@pytest.fixture
+def room_id(fresh_db):
+    return FIXED_ROOM_ID
 
 
 @pytest.fixture
@@ -39,22 +37,11 @@ def client():
     return TestClient(app)
 
 
-@pytest.fixture
-def room_id():
-    """Возвращает ID существующей комнаты для тестов.
-    В in-memory RoomRepository комнат нет, поэтому мы добавляем одну
-    для теста, чтобы не падать с NOT_FOUND в happy path.
-    """
-    if app_module.dispatcher and app_module.dispatcher._registry:
-        create_tool = app_module.dispatcher._registry.get("create_booking")
-        if hasattr(create_tool, "_rooms"):
-            rooms_repo = create_tool._rooms
-            rid = uuid.uuid4()
-            rooms_repo._rooms[rid] = type("R", (), {
-                "id": rid, "capacity": 8, "equipment": (), "is_available": True,
-            })()
-            return rid
-    return uuid.uuid4()
+@pytest.fixture(autouse=True)
+def fresh_db(tmp_path):
+    db = tmp_path / "test.sqlite3"
+    app_module.dispatcher = build_dispatcher(db_path=db)
+    yield
 
 
 def _valid_body(room_id: uuid.UUID) -> dict:
