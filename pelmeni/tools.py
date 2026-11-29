@@ -263,6 +263,20 @@ class RescheduleBookingTool:
         return ToolResult(data=_snapshot(job, new_room_id))
 
 
+class GetOwnBookingTool:
+    """Чтение одной своей брони без ограничения размера списка."""
+
+    def __init__(self, jobs: JobRepository) -> None:
+        self._jobs = jobs
+
+    def execute(self, request: Mapping[str, Any], context: ToolContext) -> ToolResult:
+        job = self._jobs.get(_require_uuid(request, "id"))
+        if job is None or job.owner_id != context.actor_id:
+            raise ToolError("NOT_FOUND", "Бронь не найдена.",
+                            [ErrorDetail("id", "NOT_FOUND", "Бронь не найдена.")])
+        return ToolResult(data=_snapshot(job))
+
+
 class ListOwnBookingsTool:
     """status, from, to, limit, offset (необязательные) → BookingList."""
 
