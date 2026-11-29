@@ -87,3 +87,4 @@ def downgrade() -> None:
     op.drop_index("ix_bookings_owner", table_name="bookings")
     op.drop_index("ix_bookings_conflict", table_name="bookings")
     op.drop_table("bookings")
+    op.drop_table("rooms")
