@@ -1,135 +1,334 @@
-openapi: 3.0.3
+openapi: 3.1.0
 info:
   title: RoomBook API
   version: 1.0.0
-  description: |
-    Тонкий HTTP-слой над доменным ядром. Правила переходов — в Job;
-    идемпотентность — в Dispatcher (если подключён store).
-servers:
-  - url: http://localhost:8000
-
 paths:
   /jobs:
     post:
-      summary: Создать бронь (Job)
-      operationId: createJob
+      summary: Create Job
+      operationId: create_job_jobs_post
       parameters:
-        - in: header
-          name: Idempotency-Key
-          schema: { type: string }
-          required: false
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
       responses:
-        '201': { $ref: '#/components/responses/Job' }
-        '200': { $ref: '#/components/responses/Job' }
-        '409': { $ref: '#/components/responses/Error' }
-        '422': { $ref: '#/components/responses/Error' }
-        '500': { $ref: '#/components/responses/Error' }
-
-  /jobs/{job_id}:
-    get:
-      summary: Состояние Job
-      operationId: getJob
-      parameters:
-        - in: path
-          name: job_id
-          required: true
-          schema: { type: string, format: uuid }
-      responses:
-        '200': { $ref: '#/components/responses/Job' }
-        '404': { $ref: '#/components/responses/Error' }
-        '422': { $ref: '#/components/responses/Error' }
-
-  /jobs/{job_id}/result:
-    get:
-      summary: Результат Job (когда терминален)
-      operationId: getJobResult
-      parameters:
-        - in: path
-          name: job_id
-          required: true
-          schema: { type: string, format: uuid }
-      responses:
-        '200':
-          description: Результат операции
+        '201':
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/JobResult' }
-        '404': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
-        '422': { $ref: '#/components/responses/Error' }
-
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+          description: OK
+  /jobs/{job_id}:
+    get:
+      summary: Get Job
+      operationId: get_job_jobs__job_id__get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+  /jobs/{job_id}/result:
+    get:
+      summary: Get Job Result
+      operationId: get_job_result_jobs__job_id__result_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobResult'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
 components:
-  responses:
-    Job:
-      description: Job
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Job' }
-    Error:
-      description: Единый формат ошибки
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Error' }
-
   schemas:
-    JobState:
-      type: string
-      enum: [PENDING_CONFIRMATION, CONFIRMED, CANCELLED, COMPLETED]
-
-    Job:
-      type: object
-      required: [id, state, start_at, end_at]
-      properties:
-        id: { type: string, format: uuid }
-        state: { $ref: '#/components/schemas/JobState' }
-        start_at: { type: string, format: date-time }
-        end_at: { type: string, format: date-time }
-        room_id: { type: string, format: uuid, nullable: true }
-
-    JobResult:
-      type: object
-      required: [job, result]
-      properties:
-        job: { $ref: '#/components/schemas/Job' }
-        result:
-          type: object
-          additionalProperties: true
-
     CreateBookingRequest:
-      type: object
-      required: [room_id, start_at, end_at, topic]
+      properties:
+        room_id:
+          type: string
+          format: uuid
+          title: Room Id
+        start_at:
+          type: string
+          format: date-time
+          title: Start At
+        end_at:
+          type: string
+          format: date-time
+          title: End At
+        topic:
+          type: string
+          title: Topic
       additionalProperties: false
-      properties:
-        room_id: { type: string, format: uuid }
-        start_at: { type: string, format: date-time }
-        end_at: { type: string, format: date-time }
-        topic: { type: string, minLength: 1 }
-
-    ErrorDetail:
       type: object
-      required: [code, message]
-      properties:
-        field: { type: string, nullable: true }
-        code: { type: string }
-        message: { type: string }
-
+      required:
+      - room_id
+      - start_at
+      - end_at
+      - topic
+      title: CreateBookingRequest
     Error:
-      type: object
-      required: [error]
       properties:
         error:
-          type: object
-          required: [code, message, details, correlation_id]
-          properties:
-            code: { type: string }
-            message: { type: string }
-            details:
-              type: array
-              items: { $ref: '#/components/schemas/ErrorDetail' }
-            conflicting_booking_id: { type: string, format: uuid, nullable: true }
-            correlation_id: { type: string, format: uuid }
+          $ref: '#/components/schemas/ErrorBody'
+      type: object
+      required:
+      - error
+      title: Error
+    ErrorBody:
+      properties:
+        code:
+          type: string
+          title: Code
+        message:
+          type: string
+          title: Message
+        details:
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+          type: array
+          title: Details
+        conflicting_booking_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Conflicting Booking Id
+        correlation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Correlation Id
+      type: object
+      required:
+      - code
+      - message
+      - details
+      title: ErrorBody
+    ErrorDetail:
+      properties:
+        field:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Field
+        code:
+          type: string
+          title: Code
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - code
+      - message
+      title: ErrorDetail
+    Job:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        state:
+          $ref: '#/components/schemas/JobState'
+        start_at:
+          type: string
+          format: date-time
+          title: Start At
+        end_at:
+          type: string
+          format: date-time
+          title: End At
+        room_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Room Id
+      type: object
+      required:
+      - id
+      - state
+      - start_at
+      - end_at
+      title: Job
+      description: Схема ответа API, соответствующая доменному классу Job.
+    JobResult:
+      properties:
+        job:
+          $ref: '#/components/schemas/Job'
+        result:
+          $ref: '#/components/schemas/Job'
+      type: object
+      required:
+      - job
+      - result
+      title: JobResult
+    JobState:
+      type: string
+      enum:
+      - PENDING_CONFIRMATION
+      - CONFIRMED
+      - CANCELLED
+      - COMPLETED
+      title: JobState

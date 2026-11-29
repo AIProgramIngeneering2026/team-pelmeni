@@ -1,26 +1,27 @@
 """Тонкий HTTP-слой над Dispatcher. Правил переходов здесь нет."""
-import uuid
 from datetime import datetime
-from typing import Any, Optional
+from typing import Optional
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, Header, Request
+from fastapi import APIRouter, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+from starlette.exceptions import HTTPException
 
-from pelmeni.dispatcher import Dispatcher, ToolError
+from pelmeni.dispatcher import Dispatcher, ErrorDetail as DomainDetail, ToolError
 from pelmeni.job import JobState  # Импортируем статусы из вашего домена
 from pelmeni.tool import ToolContext
 
 
-app = FastAPI(title="RoomBook API", version="1.0.0")
+router = APIRouter()
 
 # Заполняется при сборке приложения (см. api/main.py)
 dispatcher: Dispatcher | None = None
 
 
 class CreateBookingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     room_id: UUID
     start_at: datetime
     end_at: datetime
@@ -38,7 +39,7 @@ class Job(BaseModel):
 
 class JobResult(BaseModel):
     job: Job
-    result: dict[str, Any]
+    result: Job
 
 
 class ErrorDetail(BaseModel):
@@ -79,93 +80,111 @@ _STATUS = {
 
 
 def _error_response(exc: ToolError, status: int) -> JSONResponse:
+    if status >= 500:
+        exc = ToolError("INTERNAL_ERROR", "Внутренняя ошибка сервиса.",
+                        correlation_id=exc.correlation_id)
     return JSONResponse(status_code=status, content={"error": {
-        "code": exc.code,
-        "message": exc.message,
+        "code": exc.code, "message": exc.message,
         "details": [{"field": d.field, "code": d.code, "message": d.message}
                     for d in exc.details],
         "conflicting_booking_id": str(exc.conflicting_booking_id)
         if exc.conflicting_booking_id else None,
-        "correlation_id": str(exc.correlation_id) if exc.correlation_id else None,
+        "correlation_id": str(exc.correlation_id or uuid4()),
     }})
 
 
 def _context(request: Request) -> ToolContext:
     raw = request.headers.get("X-Actor-Id")
-    actor = UUID(raw) if raw else uuid4()
-    return ToolContext(actor_id=actor, is_admin=False,
-                       correlation_id=uuid4())
+    try:
+        actor = UUID(raw) if raw is not None else uuid4()
+    except ValueError:
+        raise ToolError("INVALID_PARAMETERS", "Некорректный X-Actor-Id.",
+                        [DomainDetail("header.X-Actor-Id", "INVALID_PARAMETERS", "Нужен UUID.")]) from None
+    return ToolContext(actor_id=actor, is_admin=False, correlation_id=uuid4())
 
 
-@app.exception_handler(ToolError)
+def _dispatch(request: Request, operation, data, ctx, **kwargs):
+    runner = getattr(request.app.state, "dispatcher", None) or dispatcher
+    if runner is None:
+        raise ToolError("INTERNAL_ERROR", "Dispatcher не настроен.")
+    return runner.dispatch(operation, data, ctx, **kwargs)
+
+
 async def tool_error_handler(request: Request, exc: ToolError):
     return _error_response(exc, _STATUS.get(exc.code, 500))
 
 
-@app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """Приводим ошибки валидации Pydantic к единому формату {"error": {...}}."""
-    # Берем первую ошибку для details
-    first_error = exc.errors()[0]
-    field = ".".join(str(loc) for loc in first_error["loc"])
-
-    return JSONResponse(
-        status_code=422,
-        content={
-            "error": {
-                "code": "INVALID_PARAMETERS",
-                "message": "Некорректные параметры запроса.",
-                "details": [
-                    {
-                        "field": field,
-                        "code": "INVALID_PARAMETERS",
-                        "message": first_error["msg"]
-                    }
-                ],
-                "correlation_id": str(uuid.uuid4()),
-            }
-        }
-    )
+    malformed = any(e["type"] == "json_invalid" for e in exc.errors())
+    code = "BAD_REQUEST" if malformed else "INVALID_PARAMETERS"
+    details = [DomainDetail(".".join(str(loc) for loc in e["loc"]), code,
+                           "Некорректное значение поля.") for e in exc.errors()]
+    return _error_response(ToolError(code, "Некорректные параметры запроса.", details),
+                           400 if malformed else 422)
 
 
-@app.post("/jobs", response_model=Job, status_code=201,
-          responses={200: {"model": Job}, 409: {"model": Error}, 422: {"model": Error}})
+async def http_error_handler(request: Request, exc: HTTPException):
+    codes = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
+    response = _error_response(ToolError(codes.get(exc.status_code, "HTTP_ERROR"),
+                                         "HTTP-запрос отклонён."), exc.status_code)
+    if exc.headers:
+        response.headers.update(exc.headers)
+    return response
+
+
+async def internal_error_handler(request: Request, exc: Exception):
+    return _error_response(ToolError("INTERNAL_ERROR", "Внутренняя ошибка сервиса."), 500)
+
+
+ERROR_RESPONSES = {status: {"model": Error} for status in (400, 403, 404, 405, 409, 422, 500)}
+
+
+@router.post("/jobs", response_model=Job, status_code=201,
+          responses={**ERROR_RESPONSES, 200: {"model": Job}})
 async def create_job(
         payload: CreateBookingRequest,
         request: Request,
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
     ctx = _context(request)
-    # Превращаем Pydantic-модель в обычный dict для Dispatcher
-    # Используем mode="json", чтобы UUID и datetime стали строками
     req_data = payload.model_dump()
 
-    result = dispatcher.dispatch("create_booking", req_data, ctx,
+    if idempotency_key is not None and not idempotency_key.strip():
+        raise ToolError("INVALID_PARAMETERS", "Нужен непустой ключ.",
+                        [DomainDetail("header.Idempotency-Key", "INVALID_PARAMETERS", "Пустой ключ.")])
+    result = _dispatch(request, "create_booking", req_data, ctx,
                                  idempotency_key=idempotency_key)
 
     status = 200 if result.replayed else 201
-    return JSONResponse(status_code=status, content=result.data)
+    return JSONResponse(status_code=status, content=Job.model_validate(result.data).model_dump(mode="json"))
 
 
-@app.get("/jobs/{job_id}", response_model=Job,
-         responses={404: {"model": Error}, 422: {"model": Error}})
+@router.get("/jobs/{job_id}", response_model=Job,
+         responses=ERROR_RESPONSES)
 async def get_job(job_id: UUID, request: Request):
     ctx = _context(request)
-    result = dispatcher.dispatch("list_own_bookings", {}, ctx)
-    for item in result.data["items"]:
-        if item["id"] == str(job_id):
-            return item
-    raise ToolError("NOT_FOUND", "Бронь не найдена.",
-                    details=[], correlation_id=ctx.correlation_id)
+    return _dispatch(request, "get_own_booking", {"id": job_id}, ctx).data
 
 
-@app.get("/jobs/{job_id}/result", response_model=JobResult,
-         responses={404: {"model": Error}, 409: {"model": Error}, 422: {"model": Error}})
+@router.get("/jobs/{job_id}/result", response_model=JobResult,
+         responses=ERROR_RESPONSES)
 async def get_job_result(job_id: UUID, request: Request):
     ctx = _context(request)
-    result = dispatcher.dispatch("list_own_bookings", {}, ctx)
-    for item in result.data["items"]:
-        if item["id"] == str(job_id):
-            return {"job": item, "result": item}
-    raise ToolError("NOT_FOUND", "Бронь не найдена.",
-                    details=[], correlation_id=ctx.correlation_id)
+    item = _dispatch(request, "get_own_booking", {"id": job_id}, ctx).data
+    return {"job": item, "result": item}
+
+
+def create_app(runner: Dispatcher | None = None) -> FastAPI:
+    """Отдельный экземпляр приложения и зависимостей для каждого запуска."""
+    application = FastAPI(title="RoomBook API", version="1.0.0")
+    if runner is not None:
+        application.state.dispatcher = runner
+    application.add_exception_handler(ToolError, tool_error_handler)
+    application.add_exception_handler(RequestValidationError, validation_exception_handler)
+    application.add_exception_handler(HTTPException, http_error_handler)
+    application.add_exception_handler(Exception, internal_error_handler)
+    application.include_router(router)
+    return application
+
+
+app = create_app()

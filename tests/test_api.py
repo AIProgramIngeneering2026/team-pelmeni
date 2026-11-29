@@ -4,13 +4,14 @@
 - обычный путь через API: создать Job → состояние → результат;
 - единый формат ошибок (включая ошибки валидации Pydantic) и статусы;
 - маппинг ToolError из ядра в HTTP-ответ;
-- проброс Idempotency-Key без store (заголовок не ломает запрос);
+- проброс Idempotency-Key (полный повтор проверяет test_api_persistence.py);
 - безопасность: нельзя прочитать чужую бронь по ID (IDOR);
 - сверка контракта: OpenAPI из кода совпадает с api/openapi.yaml.
 """
 
 import uuid
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import yaml
@@ -48,8 +49,8 @@ def _valid_body(room_id: uuid.UUID) -> dict:
     """Возвращает корректное тело запроса для создания брони."""
     return {
         "room_id": str(room_id),
-        "start_at": "2026-12-01T10:00:00+00:00",
-        "end_at": "2026-12-01T11:00:00+00:00",
+        "start_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "end_at": (datetime.now(timezone.utc) + timedelta(days=2, hours=1)).isoformat(),
         "topic": "Встреча",
     }
 
@@ -147,8 +148,8 @@ def test_tool_error_maps_to_http(client, monkeypatch):
 
     resp = client.post("/jobs", json={
         "room_id": str(uuid.uuid4()),
-        "start_at": "2026-12-01T10:00:00+00:00",
-        "end_at": "2026-12-01T11:00:00+00:00",
+        "start_at": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        "end_at": (datetime.now(timezone.utc) + timedelta(days=2, hours=1)).isoformat(),
         "topic": "x",
     })
     assert resp.status_code == 409
@@ -194,7 +195,7 @@ def test_cannot_read_foreign_job(client, room_id):
 
 def test_openapi_matches_file():
     """OpenAPI, сгенерированный FastAPI, совпадает с api/openapi.yaml.
-    Контракт из практики 2 должен быть зафиксирован в YAML и совпадать
+    Исполняемый контракт должен быть зафиксирован в YAML и совпадать
     с кодом (пункт 1 задания).
     """
     API_DIR = Path(__file__).resolve().parent.parent / "api"
@@ -205,11 +206,4 @@ def test_openapi_matches_file():
         file_spec = yaml.safe_load(f)
     code_spec = app.openapi()
 
-    assert set(code_spec["paths"]) == set(file_spec["paths"])
-    for path, methods in file_spec["paths"].items():
-        for method in methods:
-            assert method in code_spec["paths"][path], f"{method} {path}"
-
-    for schema in ("Job", "JobResult", "Error", "ErrorDetail",
-                   "CreateBookingRequest", "JobState"):
-        assert schema in code_spec["components"]["schemas"]
+    assert code_spec == file_spec
