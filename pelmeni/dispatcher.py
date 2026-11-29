@@ -112,64 +112,47 @@ class Dispatcher:
         except RegistryError as exc:
             raise self._to_tool_error(exc, context) from None
 
-        # 3. Idempotency (только если ключ передан).
+        # Хранилище ключей и операция используют ту же транзакцию.
         record = None
-        if idempotency_key is not None and self._idempotency is not None:
-            record = self._idempotency.begin(
-                scope=f"{context.actor_id}:{operation}",
-                key=idempotency_key,
-                request_fingerprint=self._fingerprint(request),
-            )
-            if record.state == "DONE":
-                return DispatchResult(data=record.result_data, replayed=True)
-            if record.state == "IN_PROGRESS":
-                raise ToolError(
-                    code="REQUEST_IN_PROGRESS",
-                    message="Операция с этим Idempotency-Key уже выполняется.",
-                    details=[ErrorDetail("header.Idempotency-Key",
-                                         "REQUEST_IN_PROGRESS",
-                                         "Повторите позже.")],
-                    correlation_id=context.correlation_id,
-                )
-            if record.state == "REUSED":
-                raise ToolError(
-                    code="IDEMPOTENCY_KEY_REUSED",
-                    message="Idempotency-Key уже использован с другими параметрами.",
-                    details=[ErrorDetail("header.Idempotency-Key",
-                                         "IDEMPOTENCY_KEY_REUSED",
-                                         "Используйте новый ключ.")],
-                    correlation_id=context.correlation_id,
-                )
-
-        # 4. Транзакция: Tool + commit атомарно с idempotency.
         try:
-            from storage.current import set_current, reset_current
             with self._uow_factory() as uow:
-                token = set_current(uow)
-                try:
-                    result: ToolResult = tool.execute(request, context)
-                    if record is not None:
-                        self._idempotency.complete(record, result.data)   # см. ниже
-                    uow.commit()
-                finally:
-                    reset_current(token)
+                store = self._idempotency or getattr(uow, "idempotency", None)
+                if idempotency_key is not None and store is not None:
+                    record = store.begin(
+                        scope=f"{context.actor_id}:{operation}",
+                        key=idempotency_key,
+                        request_fingerprint=self._fingerprint(request),
+                    )
+                    if record.state == "DONE":
+                        uow.commit()
+                        return DispatchResult(data=record.result_data, replayed=True)
+                    if record.state in ("IN_PROGRESS", "REUSED"):
+                        code = ("REQUEST_IN_PROGRESS" if record.state == "IN_PROGRESS"
+                                else "IDEMPOTENCY_KEY_REUSED")
+                        raise ToolError(code, "Ключ уже используется: повторите запрос позже или выберите новый ключ.",
+                                        [ErrorDetail("header.Idempotency-Key", code,
+                                                     "Ключ связан с другим или выполняющимся запросом.")])
+                result: ToolResult = tool.execute(request, context)
+                if record is not None:
+                    store.complete(record, result.data)
+                uow.commit()
         except ToolError as exc:
             # Доменная ошибка: изменение не сохраняется.
-            if record is not None:
+            if record is not None and self._idempotency is not None:
                 self._idempotency.fail(record)
             exc.correlation_id = context.correlation_id
             raise
         except RegistryError as exc:  # на случай, если Tool выбросит
-            if record is not None:
+            if record is not None and self._idempotency is not None:
                 self._idempotency.fail(record)
             raise self._to_tool_error(exc, context) from None
         except Exception as exc:  # падение Tool
-            if record is not None:
+            if record is not None and self._idempotency is not None:
                 self._idempotency.fail(record)
             raise ToolError(
                 code="INTERNAL_ERROR",
                 message="Внутренняя ошибка при выполнении операции.",
-                details=[ErrorDetail(None, "INTERNAL_ERROR", str(exc))],
+                details=[ErrorDetail(None, "INTERNAL_ERROR", "Операция не выполнена.")],
                 correlation_id=context.correlation_id,
             ) from exc
 
