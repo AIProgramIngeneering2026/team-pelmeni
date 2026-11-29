@@ -116,3 +116,43 @@ class Job:
         if now < self.__end_at:
             raise JobError("INVALID_STATE", "Встреча ещё не закончилась.")
         self.__state = JobState.COMPLETED
+
+    def reschedule(self, *, new_start_at: datetime, new_end_at: datetime,
+                   now: datetime) -> None:
+        """Перенос: только из PENDING_CONFIRMATION или CONFIRMED.
+
+        Валидация интервала и «не в прошлом» уже сделана Tool'ом;
+        здесь — доменный инвариант состояния.
+        """
+        self._require_state(JobState.PENDING_CONFIRMATION, JobState.CONFIRMED)
+        _check_time(new_start_at, "start_at")
+        _check_time(new_end_at, "end_at")
+        _check_time(now, "now")
+        if new_end_at <= new_start_at:
+            raise JobError("INVALID_INTERVAL", "Конец должен быть позже начала.",
+                           "end_at")
+        if new_start_at < now:
+            raise JobError("START_IN_PAST", "Начало бронирования в прошлом.",
+                           "start_at")
+        self.__start_at = new_start_at
+        self.__end_at = new_end_at
+
+    @classmethod
+    def rehydrate(cls, *, job_id: UUID, owner_id: UUID,
+                  start_at: datetime, end_at: datetime,
+                  state: JobState) -> "Job":
+        """Восстановить бронь из хранилища без проверок «создания».
+
+        Инварианты, не зависящие от now, сохраняются; now-зависимые
+        проверки (start_at < now, start_at = now) при чтении не применяются.
+        """
+        if end_at <= start_at:
+            raise JobError("INVALID_INTERVAL",
+                           "Конец должен быть позже начала.", "end_at")
+        obj = cls.__new__(cls)
+        obj._Job__id = job_id
+        obj._Job__owner_id = owner_id
+        obj._Job__start_at = start_at
+        obj._Job__end_at = end_at
+        obj._Job__state = state
+        return obj
