@@ -146,7 +146,7 @@ class CreateBookingTool:
                             correlation_id=context.correlation_id)
 
         job = Job(owner_id=context.actor_id, start_at=start_at, end_at=end_at, now=now)
-        self._jobs.add(job)
+        self._jobs.add(job, room_id=room_id, topic=topic)
         return ToolResult(data=_snapshot(job, room_id))
 
 
@@ -188,6 +188,12 @@ class CancelBookingTool:
             # Админ проходит проверку в Tool; Job.cancel проверяет автора.
             actor = job.owner_id if context.is_admin else context.actor_id
             job.cancel(actor_id=actor, now=self._clock())
+            update = getattr(self._jobs, "update_state", None)
+            if update is not None:
+                version = self._jobs.get_version(job.id)
+                update(job, expected_version=version,
+                       reason="cancelled", correlation_id=context.correlation_id)
+        
         except JobError as exc:
             raise _from_job_error(exc, "id") from None
         return ToolResult(data=_snapshot(job))
