@@ -1,43 +1,56 @@
-# api/main.py
+"""Сборка приложения: регистрация Tool и Dispatcher."""
+
 import os
-import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from pelmeni.dispatcher import Dispatcher
 from pelmeni.registry import Registry
 from pelmeni.tools import (
-    CancelBookingTool, ConfirmBookingTool, CreateBookingTool,
+    CancelBookingTool,
+    ConfirmBookingTool,
+    CreateBookingTool,
     ListOwnBookingsTool,
+    RescheduleBookingTool,
 )
 
-from storage.db import SqliteUnitOfWork, init_schema
+# Импортируем то, что реально существует
+from storage.db import SqliteUnitOfWork
+from storage.migrations import upgrade
+from storage.proxy import JobsProxy, RoomsProxy
+
 import api.app as app_module
+from api.app import app
 
 
 def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
+    """Собирает Dispatcher с SQLite-хранилищем."""
     path = Path(db_path or os.environ.get("ROOMBOOK_DB", "roombook.sqlite3"))
-    init_schema(path)   # alembic upgrade head, см. ниже
+    
+    # 1. Прогоняем миграции (создаем таблицы, если их нет)
+    upgrade(path)
 
-    # Один UoW на dispatch — фабрика создаёт новое соединение.
+    # 2. Фабрика транзакций. При каждом вызове создает новое соединение
     uow_factory = lambda: SqliteUnitOfWork(path)
 
-    # Tool'ы получают репозитории через ProxyUoW: реальные репозитории
-    # создаются в момент execute() и привязаны к транзакции.
+    # 3. Часы
+    clock = lambda: datetime.now(timezone.utc)
+
+    # 4. Прокси-репозитории (читают активную транзакцию из contextvar)
+    jobs_proxy = JobsProxy()
+    rooms_proxy = RoomsProxy()
+
+    # 5. Регистрация Tool'ов
     registry = Registry()
-    clock = lambda: __import__("datetime").datetime.now(
-        __import__("datetime").timezone.utc)
+    registry.register("create_booking", CreateBookingTool(jobs_proxy, rooms_proxy, clock))
+    registry.register("confirm_booking", ConfirmBookingTool(jobs_proxy, clock))
+    registry.register("cancel_booking", CancelBookingTool(jobs_proxy, clock))
+    registry.register("list_own_bookings", ListOwnBookingsTool(jobs_proxy))
+    registry.register("reschedule_booking", RescheduleBookingTool(jobs_proxy, rooms_proxy, clock))
 
-    # Для Tool'ов передаём uow-aware прокси (см. storage/proxy.py).
-    proxy = _build_tool_deps(path)
-    registry.register("create_booking", CreateBookingTool(
-        proxy.jobs, proxy.rooms, clock))
-    registry.register("confirm_booking", ConfirmBookingTool(
-        proxy.jobs, clock))
-    registry.register("cancel_booking", CancelBookingTool(
-        proxy.jobs, clock))
-    registry.register("list_own_bookings", ListOwnBookingsTool(proxy.jobs))
-
+    # 6. Собираем Dispatcher
     return Dispatcher(registry=registry, uow_factory=uow_factory)
 
 
+# Инициализация для продакшена / dev-сервера
 app_module.dispatcher = build_dispatcher()
