@@ -1,84 +1,43 @@
-"""Сборка приложения: регистрация Tool и Dispatcher."""
-
-from datetime import datetime, timezone
+# api/main.py
+import os
+import tempfile
+from pathlib import Path
 
 from pelmeni.dispatcher import Dispatcher
-from pelmeni.job import JobState
 from pelmeni.registry import Registry
 from pelmeni.tools import (
-    CancelBookingTool,
-    ConfirmBookingTool,
-    CreateBookingTool,
+    CancelBookingTool, ConfirmBookingTool, CreateBookingTool,
     ListOwnBookingsTool,
 )
 
+from storage.db import SqliteUnitOfWork, init_schema
 import api.app as app_module
-from api.app import app
 
 
-class InMemoryJobRepository:
-    def __init__(self):
-        self._items = {}
+def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
+    path = Path(db_path or os.environ.get("ROOMBOOK_DB", "roombook.sqlite3"))
+    init_schema(path)   # alembic upgrade head, см. ниже
 
-    def add(self, job):
-        self._items[job.id] = job
+    # Один UoW на dispatch — фабрика создаёт новое соединение.
+    uow_factory = lambda: SqliteUnitOfWork(path)
 
-    def get(self, job_id):
-        return self._items.get(job_id)
-
-    def list_by_owner(self, owner_id):
-        return [j for j in self._items.values() if j.owner_id == owner_id]
-
-    def find_conflict(self, start_at, end_at, *, exclude=None):
-        for j in self._items.values():
-            if exclude is not None and j.id == exclude:
-                continue
-            if j.state in (JobState.CANCELLED, JobState.COMPLETED):
-                continue
-            if j.start_at < end_at and start_at < j.end_at:
-                return j
-        return None
-
-    def reschedule(self, job, *, start_at, end_at):
-        pass
-
-
-class InMemoryRoomRepository:
-    def __init__(self):
-        self._rooms = {}
-
-    def get(self, room_id):
-        return self._rooms.get(room_id)
-
-    def list_available(self):
-        return [r for r in self._rooms.values() if r.is_available]
-
-
-class NoopUoW:
-    """Заглушка транзакции"""
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        pass
-
-    def commit(self):
-        pass
-
-    def rollback(self):
-        pass
-
-
-def build_dispatcher() -> Dispatcher:
-    clock = lambda: datetime.now(timezone.utc)
-    jobs = InMemoryJobRepository()
-    rooms = InMemoryRoomRepository()
+    # Tool'ы получают репозитории через ProxyUoW: реальные репозитории
+    # создаются в момент execute() и привязаны к транзакции.
     registry = Registry()
-    registry.register("create_booking", CreateBookingTool(jobs, rooms, clock))
-    registry.register("confirm_booking", ConfirmBookingTool(jobs, clock))
-    registry.register("cancel_booking", CancelBookingTool(jobs, clock))
-    registry.register("list_own_bookings", ListOwnBookingsTool(jobs))
-    return Dispatcher(registry=registry, uow_factory=NoopUoW)
+    clock = lambda: __import__("datetime").datetime.now(
+        __import__("datetime").timezone.utc)
+
+    # Для Tool'ов передаём uow-aware прокси (см. storage/proxy.py).
+    proxy = _build_tool_deps(path)
+    registry.register("create_booking", CreateBookingTool(
+        proxy.jobs, proxy.rooms, clock))
+    registry.register("confirm_booking", ConfirmBookingTool(
+        proxy.jobs, clock))
+    registry.register("cancel_booking", CancelBookingTool(
+        proxy.jobs, clock))
+    registry.register("list_own_bookings", ListOwnBookingsTool(proxy.jobs))
+
+    return Dispatcher(registry=registry, uow_factory=uow_factory)
 
 
 app_module.dispatcher = build_dispatcher()
