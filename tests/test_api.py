@@ -25,12 +25,6 @@ from pelmeni.dispatcher import ToolError
 
 FIXED_ROOM_ID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
 
-@pytest.fixture(autouse=True)
-def fresh_db(tmp_path):
-    db = tmp_path / "test.sqlite3"
-    app_module.dispatcher = build_dispatcher(db_path=db)
-    yield
-
 
 @pytest.fixture
 def room_id(fresh_db):
