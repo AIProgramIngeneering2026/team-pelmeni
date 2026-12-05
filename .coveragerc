@@ -1,0 +1,17 @@
+[run]
+branch = True
+source =
+    pelmeni
+    api
+    storage
+relative_files = True
+
+[report]
+precision = 2
+show_missing = True
+
+[html]
+directory = htmlcov
+
+[xml]
+output = coverage.xml
