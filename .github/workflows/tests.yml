@@ -1,17 +1,35 @@
 name: Tests
-on: [push, pull_request]
+
+# Не добавляйте paths/paths-ignore: обязательная проверка нужна каждому PR.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+# Новый commit отменяет устаревший запуск только для того же PR/события.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pytest:
+    # Стабильное имя требуется в защите main: pytest (GitHub Actions).
+    name: pytest
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
-      - run: python -m pip install -r requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
       - name: Tests and coverage thresholds
         run: python scripts/check_coverage.py
       - name: Upload coverage reports
@@ -19,8 +37,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
+          retention-days: 7
           path: |
             coverage.xml
             htmlcov/
           if-no-files-found: warn
-
