@@ -217,3 +217,16 @@ python -m pytest -q tests/test_api_integration_p5.py
 ```sh
 python -c "from pathlib import Path; import yaml; from api.app import app; Path('api/openapi.yaml').write_text(yaml.safe_dump(app.openapi(), allow_unicode=True, sort_keys=False), encoding='utf-8')"
 ```
+
+
+## CI — практика 5.5
+
+Для каждого PR GitHub Actions запускает обязательный кандидат `pytest`
+(workflow `Tests`): тесты и пороги покрытия командой
+`python scripts/check_coverage.py`. Отчёты доступны в артефакте
+`coverage-report`. CI также выполняется после push в main и в merge queue.
+
+[Настройка защиты main и проверка блокировки merge](docs/ci.md).
+**Важно:** обязательность проверки включается администратором в настройках
+GitHub. Этот PR не включает её автоматически; до активации защиты зелёный
+workflow сам по себе не закрывает пункт 5.5.
