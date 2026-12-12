@@ -4,6 +4,7 @@ source =
     pelmeni
     api
     storage
+    adapters
 relative_files = True
 
 [report]
