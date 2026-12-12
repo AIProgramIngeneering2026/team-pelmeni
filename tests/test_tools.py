@@ -116,6 +116,9 @@ class FakeNotificationRepository:
     def get(self, notification_id):
         return self.items.get(notification_id)
 
+    def begin_attempt(self, notification_id):
+        return self.items[notification_id].status in ("FAILED", "UNKNOWN")
+
     def record_attempt(self, notification_id, attempt):
         self.attempts.append((notification_id, attempt))
 

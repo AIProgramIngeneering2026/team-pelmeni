@@ -44,6 +44,7 @@ class Notification(Protocol):
 
 class NotificationRepository(Protocol):
     def get(self, notification_id: UUID) -> Notification | None: ...
+    def begin_attempt(self, notification_id: UUID) -> bool: ...
     def record_attempt(self, notification_id: UUID, attempt: Any) -> None: ...
 
 
@@ -361,6 +362,9 @@ class RetryNotificationTool:
             raise ToolError("INVALID_STATE", "Повтор не требуется.",
                             [ErrorDetail("id", "INVALID_STATE",
                                          "Повтор только для FAILED/UNKNOWN.")])
+        if not self._notifications.begin_attempt(notification_id):
+            raise ToolError("INVALID_STATE", "Попытка уже начата или завершена.",
+                            [ErrorDetail("id", "INVALID_STATE", "Повтор недоступен.")])
         attempt = self._notifier.send(notification)
         self._notifications.record_attempt(notification_id, attempt)
         return ToolResult(data={"notification_id": str(notification_id),
