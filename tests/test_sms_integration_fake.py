@@ -79,8 +79,8 @@ def test_fake_timeout(delivery, monkeypatch):
     # адаптер использует timeout=5 по умолчанию — уменьшаем для скорости
     from adapters import sms
     orig = sms.HttpSmsNotifier.__init__
-    def fast_init(self, base_url, *, timeout=0.1):
-        orig(self, base_url, timeout=timeout)
+    def fast_init(self, base_url, *, timeout=0.1, **kwargs):
+        orig(self, base_url, timeout=timeout, **kwargs)
     monkeypatch.setattr(sms.HttpSmsNotifier, "__init__", fast_init)
     with pytest.raises(ToolError) as e:
         run()
