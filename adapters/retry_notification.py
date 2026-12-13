@@ -12,11 +12,13 @@ from storage.notifications import SqliteNotificationRepository
 
 
 def retry_notification(db_path: str | Path, notification_id: UUID,
-                       context: ToolContext, *, base_url: str) -> ToolResult:
+                       context: ToolContext, *, base_url: str,
+                       provider_deduplicates: bool = False) -> ToolResult:
     """Работает с уже созданной БД. Не держит транзакцию брони во время HTTP."""
     with closing(connect(db_path)) as connection:
         repository = SqliteNotificationRepository(connection)
-        tool = RetryNotificationTool(repository, HttpSmsNotifier(base_url))
+        tool = RetryNotificationTool(
+            repository, HttpSmsNotifier(base_url, provider_deduplicates=provider_deduplicates))
         try:
             return tool.execute({"id": notification_id}, context)
         except ToolError as exc:
