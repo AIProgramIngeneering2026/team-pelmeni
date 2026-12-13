@@ -187,7 +187,11 @@ python scripts/check_coverage.py
 ```sh
 python -m pytest -q tests/test_api_integration_p5.py
 ```
+Только интеграционные тесты против fake SMS-провайдера:
 
+```sh
+python -m pytest -q tests/test_sms_integration_fake.py
+```
 
 ## 11. API и хранение
 
