@@ -15,10 +15,17 @@ FIXED_ROOM_ID = "00000000-0000-0000-0000-0000000000aa"
 
 
 def upgrade() -> None:
-    op.execute(sa.text(
-        "INSERT OR IGNORE INTO rooms (id, name, capacity, is_available) "
-        "VALUES (:id, 'Demo room', 8, 1)"
-    ).bindparams(id=FIXED_ROOM_ID))
+    bind = op.get_bind()
+    if bind.dialect.name == "sqlite":
+        op.execute(sa.text(
+            "INSERT OR IGNORE INTO rooms (id, name, capacity, is_available) "
+            "VALUES (:id, 'Demo room', 8, 1)"
+        ).bindparams(id=FIXED_ROOM_ID))
+    else:
+        op.execute(sa.text(
+            "INSERT INTO rooms (id, name, capacity, is_available) "
+            "VALUES (:id, 'Demo room', 8, 1) ON CONFLICT (id) DO NOTHING"
+        ).bindparams(id=FIXED_ROOM_ID))
 
 
 def downgrade() -> None:
