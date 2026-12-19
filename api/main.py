@@ -22,34 +22,38 @@ from storage.proxy import JobsProxy, RoomsProxy
 
 from api.app import create_app
 
+def _raw_db(db_path: str | Path | None) -> str:
+    return (
+        os.environ.get("ROOMBOOK_DB_URL")
+        or (str(db_path) if db_path else None)
+        or os.environ.get("ROOMBOOK_DB", "roombook.sqlite3")
+    )
 
 def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
-    """Собирает Dispatcher с SQLite-хранилищем."""
-    path = Path(db_path or os.environ.get("ROOMBOOK_DB", "roombook.sqlite3"))
-    
-    # 1. Прогоняем миграции (создаем таблицы, если их нет)
-    upgrade(path)
+    raw = _raw_db(db_path)
+    if raw.startswith(("postgresql", "postgres", "mysql", "mssql")):
+        upgrade(None)
+    else:
+        upgrade(raw)
 
-    # 2. Фабрика транзакций. При каждом вызове создает новое соединение
-    uow_factory = lambda: SqliteUnitOfWork(path)
-
-    # 3. Часы
+    uow_factory = make_uow_factory(raw)
     clock = lambda: datetime.now(timezone.utc)
-
-    # 4. Прокси-репозитории (читают активную транзакцию из contextvar)
     jobs_proxy = JobsProxy()
     rooms_proxy = RoomsProxy()
 
-    # 5. Регистрация Tool'ов
     registry = Registry()
-    registry.register("create_booking", CreateBookingTool(jobs_proxy, rooms_proxy, clock))
-    registry.register("confirm_booking", ConfirmBookingTool(jobs_proxy, clock))
-    registry.register("cancel_booking", CancelBookingTool(jobs_proxy, clock))
+    registry.register("create_booking",
+                      CreateBookingTool(jobs_proxy, rooms_proxy, clock))
+    registry.register("confirm_booking",
+                      ConfirmBookingTool(jobs_proxy, clock))
+    registry.register("cancel_booking",
+                      CancelBookingTool(jobs_proxy, clock))
     registry.register("get_own_booking", GetOwnBookingTool(jobs_proxy))
-    registry.register("list_own_bookings", ListOwnBookingsTool(jobs_proxy))
-    registry.register("reschedule_booking", RescheduleBookingTool(jobs_proxy, rooms_proxy, clock))
+    registry.register("list_own_bookings",
+                      ListOwnBookingsTool(jobs_proxy))
+    registry.register("reschedule_booking",
+                      RescheduleBookingTool(jobs_proxy, rooms_proxy, clock))
 
-    # 6. Собираем Dispatcher
     return Dispatcher(registry=registry, uow_factory=uow_factory)
 
 
