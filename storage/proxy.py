@@ -3,8 +3,8 @@ from storage.current import current
 
 
 class JobsProxy:
-    def add(self, job, *, room_id=None, topic=None):
-        return current().jobs.add(job, room_id=room_id, topic=topic)
+    def add(self, job, *, room_id=None, topic=None, correlation_id=None):
+        return current().jobs.add(job, room_id=room_id, topic=topic, correlation_id=correlation_id)
 
     def get(self, job_id):
         return current().jobs.get(job_id)
@@ -15,8 +15,9 @@ class JobsProxy:
     def find_conflict(self, start_at, end_at, *, exclude=None, room_id=None):
         return current().jobs.find_conflict(start_at, end_at, exclude=exclude, room_id=room_id)
 
-    def reschedule(self, job, *, start_at, end_at):
-        return current().jobs.reschedule(job, start_at=start_at, end_at=end_at)
+    def reschedule(self, job, *, start_at, end_at, correlation_id=None):
+        return current().jobs.reschedule(job, start_at=start_at, end_at=end_at,
+                                         correlation_id=correlation_id)
 
     def update_state(self, job, **kw):
         return current().jobs.update_state(job, **kw)

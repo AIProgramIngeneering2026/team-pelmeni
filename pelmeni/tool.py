@@ -10,6 +10,7 @@ class ToolContext:
     actor_id: UUID
     is_admin: bool
     correlation_id: UUID
+    new_job_id: UUID | None = None  # только на время создания брони
 
 
 @dataclass(frozen=True)

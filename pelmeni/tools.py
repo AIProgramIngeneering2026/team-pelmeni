@@ -12,14 +12,14 @@ from .tool import ToolContext, ToolResult
 # репозитории
 
 class JobRepository(Protocol):
-    def add(self, job: Job, *, room_id=None, topic=None) -> None: ...
+    def add(self, job: Job, *, room_id=None, topic=None, correlation_id=None) -> None: ...
     def get(self, job_id: UUID) -> Job | None: ...
     def list_by_owner(self, owner_id: UUID) -> list[Job]: ...
     def find_conflict(
         self, start_at: datetime, end_at: datetime, *, exclude: UUID | None = None,
         room_id: UUID | None = None,
     ) -> Job | None: ...
-    def reschedule(self, job: Job, *, start_at: datetime, end_at: datetime) -> None: ...
+    def reschedule(self, job: Job, *, start_at: datetime, end_at: datetime, correlation_id=None) -> None: ...
     def get_version(self, job_id: UUID) -> int: ...
     def update_state(self, job: Job, *, expected_version: int, reason: str, correlation_id: UUID) -> None: ...
 
@@ -121,6 +121,8 @@ def _snapshot(job: Job, room_id: UUID | None = None) -> dict:
 class CreateBookingTool:
     """room_id, start_at, end_at, topic → Booking в PENDING_CONFIRMATION."""
 
+    creates_job = True
+
     def __init__(self, jobs: JobRepository, rooms: RoomRepository, clock) -> None:
         self._jobs = jobs
         self._rooms = rooms
@@ -150,9 +152,9 @@ class CreateBookingTool:
                             conflicting_booking_id=conflict.id,
                             correlation_id=context.correlation_id)
 
-        job = Job(owner_id=context.actor_id, start_at=start_at, end_at=end_at, now=now,
+        job = Job(job_id=context.new_job_id, owner_id=context.actor_id, start_at=start_at, end_at=end_at, now=now,
                   room_id=room_id, topic=topic)
-        self._jobs.add(job, room_id=room_id, topic=topic)
+        self._jobs.add(job, room_id=room_id, topic=topic, correlation_id=context.correlation_id)
         return ToolResult(data=_snapshot(job, room_id))
 
 
@@ -260,7 +262,8 @@ class RescheduleBookingTool:
             job.reschedule(new_start_at=start_at, new_end_at=end_at, now=now, room_id=new_room_id)
         except JobError as exc:
             raise _from_job_error(exc, "id") from None
-        self._jobs.reschedule(job, start_at=start_at, end_at=end_at)
+        self._jobs.reschedule(job, start_at=start_at, end_at=end_at,
+                              correlation_id=context.correlation_id)
         return ToolResult(data=_snapshot(job, new_room_id))
 
 
