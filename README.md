@@ -222,40 +222,6 @@ python -m pytest -q tests/test_sms_integration_fake.py
 python -c "from pathlib import Path; import yaml; from api.app import app; Path('api/openapi.yaml').write_text(yaml.safe_dump(app.openapi(), allow_unicode=True, sort_keys=False), encoding='utf-8')"
 ```
 
-
-## Практика 7.1–7.2. Диагностика операций с бронью
-
-Запуск приложения — `python -m uvicorn api.main:build_app --factory`.
-Для проверки [событий Job](https://github.com/AIProgramIngeneering2026/team-pelmeni/blob/main/tests/test_job_events.py)
-выполните `python -m pytest -q tests/test_job_events.py`. Добавьте `-s`, чтобы увидеть JSON в stderr.
-
-Каждый HTTP-запрос получает новый серверный `X-Correlation-ID`, включая ошибки до вызова Tool.
-Он совпадает с `correlation_id` в журнале и теле ошибки. Для проверки создайте бронь
-и запросите её через `GET /jobs/{id}` с тем же `X-Actor-Id`. У запросов разные
-`correlation_id`, а события одной брони связывает `job_id`.
-
-- `job.started` и `job.finished` описывают выполнение операции Tool.
-  Успех записывается только после commit. При отказе журнал содержит код ошибки.
-  При создании UUID резервируется до вызова Tool. Если создание отклонено,
-  этот UUID не соответствует сохранённой брони.
-- `operation.replayed` означает возврат сохранённого ответа без повторного запуска.
-  `operation.rejected` фиксирует отказ до исполнения операции, например конфликт ключа.
-- `http.finished` содержит HTTP-статус. Для запросов без известной брони `job_id` равен `null`.
-
-При создании записываем ID запроса в `booking_history` с причиной `created`.
-Сейчас приложение исполняет операции синхронно. Тест моделирует фоновое выполнение
-в отдельном потоке и передаёт сохранённый ID создания в `ToolContext` вместе с ID брони
-в параметрах операции. В журнал событий не выводим тело запроса, ключи, тему встречи
-и текст исключений.
-
-## CI — практика 5.5
-
-Для каждого PR GitHub Actions запускает обязательный кандидат `pytest`
-(workflow `Tests`): тесты и пороги покрытия командой
-`python scripts/check_coverage.py`. Отчёты доступны в артефакте
-`coverage-report`. CI также выполняется после push в main и в merge queue.
-
-[Настройка защиты main и проверка блокировки merge](docs/ci.md).
 **Важно:** обязательность проверки включается администратором в настройках
 GitHub. Этот PR не включает её автоматически; до активации защиты зелёный
 workflow сам по себе не закрывает пункт 5.5.
