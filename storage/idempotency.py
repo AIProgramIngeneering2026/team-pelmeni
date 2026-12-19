@@ -1,81 +1,69 @@
-"""Хранилище идемпотентности для SQLite и PostgreSQL."""
+"""Реализация хранилища идемпотентности для SQLite."""
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import text
-
 
 class _IdemRecord:
+    """Внутренний объект, представляющий запись идемпотентности.
+
+    Dispatcher ожидает от объекта свойства state и result_data.
+    """
     def __init__(self, row, request_fingerprint, *, created=False):
         self.scope = row["scope"]
         self.key = row["key"]
-        self.result_data = (
-            json.loads(row["result_json"]) if row["result_json"] else None
-        )
+
+        # Восстанавливаем сохраненный результат, если он есть
+        self.result_data = json.loads(row["result_json"]) if row["result_json"] else None
+
+        # Определяем состояние для Dispatcher
         if row["request_fingerprint"] != request_fingerprint:
+            # Запись есть, но параметры запроса другие
             self.state = "REUSED"
         elif created:
             self.state = "NEW"
         elif row["state"] == "DONE":
             self.state = "DONE"
         else:
+            # Запись есть, параметры те же, но операция еще не завершена
             self.state = "IN_PROGRESS"
 
 
-class IdempotencyStore:
-    def __init__(self, uow):
-        self._uow = uow
+class SqliteIdempotencyStore:
+    def __init__(self, conn) -> None:
+        self._c = conn
 
-    @property
-    def _c(self):
-        return self._uow._conn
+    def begin(self, *, scope: str, key: str, request_fingerprint: str) -> _IdemRecord:
+        """Пытается создать запись о начале операции.
 
-    def _is_pg(self):
-        return hasattr(self._c, "execute") and not hasattr(self._c, "cursor")
-
-    def _exec(self, sql: str, params: dict):
-        if self._is_pg():
-            return self._c.execute(text(sql), params)
-        sql_q = sql
-        for name in params:
-            sql_q = sql_q.replace(f":{name}", "?")
-        return self._c.execute(sql_q, tuple(params.values()))
-
-    def begin(self, *, scope: str, key: str, request_fingerprint: str):
-        now = datetime.now(timezone.utc).isoformat()
-        if self._is_pg():
-            inserted = self._exec(
-                """INSERT INTO idempotency_keys
-                   (scope, key, request_fingerprint, state, created_at)
-                   VALUES (:scope, :key, :fp, 'IN_PROGRESS', :now)
-                   ON CONFLICT (scope, key) DO NOTHING""",
-                dict(scope=scope, key=key, fp=request_fingerprint, now=now),
-            )
-        else:
-            inserted = self._exec(
-                """INSERT OR IGNORE INTO idempotency_keys
-                   (scope, key, request_fingerprint, state, created_at)
-                   VALUES (:scope, :key, :fp, 'IN_PROGRESS', :now)""",
-                dict(scope=scope, key=key, fp=request_fingerprint, now=now),
-            )
-        row = self._exec(
-            "SELECT * FROM idempotency_keys WHERE scope=:scope AND key=:key",
-            {"scope": scope, "key": key},
+        Если запись уже существует, возвращает её текущее состояние.
+        """
+        # INSERT OR IGNORE не упадет, если запись уже есть
+        inserted = self._c.execute(
+            """INSERT OR IGNORE INTO idempotency_keys
+               (scope, key, request_fingerprint, state, created_at)
+               VALUES (?,?,?,?,?)""",
+            (scope, key, request_fingerprint, "IN_PROGRESS",
+             datetime.now(timezone.utc).isoformat()),
+        )
+        # Читаем актуальное состояние (только что созданное или старое)
+        row = self._c.execute(
+            "SELECT * FROM idempotency_keys WHERE scope=? AND key=?",
+            (scope, key),
         ).fetchone()
-        return _IdemRecord(row, request_fingerprint,
-                           created=inserted.rowcount == 1)
 
-    def complete(self, record, result_data: dict) -> None:
-        self._exec(
-            "UPDATE idempotency_keys SET state='DONE', result_json=:data "
-            "WHERE scope=:scope AND key=:key",
-            dict(data=json.dumps(result_data), scope=record.scope,
-                 key=record.key),
+        return _IdemRecord(row, request_fingerprint, created=inserted.rowcount == 1)
+
+    def complete(self, record: _IdemRecord, result_data: dict) -> None:
+        """Сохраняет успешный результат операции."""
+        self._c.execute(
+            "UPDATE idempotency_keys SET state='DONE', result_json=? "
+            "WHERE scope=? AND key=?",
+            (json.dumps(result_data), record.scope, record.key),
         )
 
-    def fail(self, record) -> None:
-        self._exec(
-            "DELETE FROM idempotency_keys "
-            "WHERE scope=:scope AND key=:key AND state='IN_PROGRESS'",
-            {"scope": record.scope, "key": record.key},
+    def fail(self, record: _IdemRecord) -> None:
+        """Удаляет неуспешную запись, чтобы клиент мог повторить попытку."""
+        self._c.execute(
+            "DELETE FROM idempotency_keys WHERE scope=? AND key=? AND state='IN_PROGRESS'",
+            (record.scope, record.key),
         )
