@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException
 
 from pelmeni.dispatcher import Dispatcher, ErrorDetail as DomainDetail, ToolError
+from pelmeni.events import event
 from pelmeni.job import JobState  # Импортируем статусы из вашего домена
 from pelmeni.tool import ToolContext
 
@@ -79,17 +80,18 @@ _STATUS = {
 }
 
 
-def _error_response(exc: ToolError, status: int) -> JSONResponse:
+def _error_response(request: Request, exc: ToolError, status: int) -> JSONResponse:
     if status >= 500:
         exc = ToolError("INTERNAL_ERROR", "Внутренняя ошибка сервиса.",
-                        correlation_id=exc.correlation_id)
+                        correlation_id=request.state.correlation_id)
+    request.state.error_code = exc.code
     return JSONResponse(status_code=status, content={"error": {
         "code": exc.code, "message": exc.message,
         "details": [{"field": d.field, "code": d.code, "message": d.message}
                     for d in exc.details],
         "conflicting_booking_id": str(exc.conflicting_booking_id)
         if exc.conflicting_booking_id else None,
-        "correlation_id": str(exc.correlation_id or uuid4()),
+        "correlation_id": str(request.state.correlation_id),
     }})
 
 
@@ -100,18 +102,20 @@ def _context(request: Request) -> ToolContext:
     except ValueError:
         raise ToolError("INVALID_PARAMETERS", "Некорректный X-Actor-Id.",
                         [DomainDetail("header.X-Actor-Id", "INVALID_PARAMETERS", "Нужен UUID.")]) from None
-    return ToolContext(actor_id=actor, is_admin=False, correlation_id=uuid4())
+    return ToolContext(actor_id=actor, is_admin=False, correlation_id=request.state.correlation_id)
 
 
 def _dispatch(request: Request, operation, data, ctx, **kwargs):
     runner = getattr(request.app.state, "dispatcher", None) or dispatcher
+    request.state.operation = operation
+    request.state.job_id = data.get("id")
     if runner is None:
         raise ToolError("INTERNAL_ERROR", "Dispatcher не настроен.")
     return runner.dispatch(operation, data, ctx, **kwargs)
 
 
 async def tool_error_handler(request: Request, exc: ToolError):
-    return _error_response(exc, _STATUS.get(exc.code, 500))
+    return _error_response(request, exc, _STATUS.get(exc.code, 500))
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
@@ -119,13 +123,13 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     code = "BAD_REQUEST" if malformed else "INVALID_PARAMETERS"
     details = [DomainDetail(".".join(str(loc) for loc in e["loc"]), code,
                            "Некорректное значение поля.") for e in exc.errors()]
-    return _error_response(ToolError(code, "Некорректные параметры запроса.", details),
+    return _error_response(request, ToolError(code, "Некорректные параметры запроса.", details),
                            400 if malformed else 422)
 
 
 async def http_error_handler(request: Request, exc: HTTPException):
     codes = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
-    response = _error_response(ToolError(codes.get(exc.status_code, "HTTP_ERROR"),
+    response = _error_response(request, ToolError(codes.get(exc.status_code, "HTTP_ERROR"),
                                          "HTTP-запрос отклонён."), exc.status_code)
     if exc.headers:
         response.headers.update(exc.headers)
@@ -133,7 +137,7 @@ async def http_error_handler(request: Request, exc: HTTPException):
 
 
 async def internal_error_handler(request: Request, exc: Exception):
-    return _error_response(ToolError("INTERNAL_ERROR", "Внутренняя ошибка сервиса."), 500)
+    return _error_response(request, ToolError("INTERNAL_ERROR", "Внутренняя ошибка сервиса."), 500)
 
 
 ERROR_RESPONSES = {status: {"model": Error} for status in (400, 403, 404, 405, 409, 422, 500)}
@@ -155,8 +159,10 @@ async def create_job(
     result = _dispatch(request, "create_booking", req_data, ctx,
                                  idempotency_key=idempotency_key)
 
+    booking = Job.model_validate(result.data)
+    request.state.job_id = booking.id
     status = 200 if result.replayed else 201
-    return JSONResponse(status_code=status, content=Job.model_validate(result.data).model_dump(mode="json"))
+    return JSONResponse(status_code=status, content=booking.model_dump(mode="json"))
 
 
 @router.get("/jobs/{job_id}", response_model=Job,
@@ -179,6 +185,24 @@ def create_app(runner: Dispatcher | None = None) -> FastAPI:
     application = FastAPI(title="RoomBook API", version="1.0.0")
     if runner is not None:
         application.state.dispatcher = runner
+
+    @application.middleware("http")
+    async def trace_request(request: Request, call_next):
+        # До разбора тела и заголовков, в том числе для 404, 405 и 422.
+        request.state.correlation_id = uuid4()
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            response = await internal_error_handler(request, exc)
+        cid = request.state.correlation_id
+        response.headers["X-Correlation-ID"] = str(cid)
+        event("http.finished", getattr(request.state, "operation", "http"), cid,
+              job_id=getattr(request.state, "job_id", None),
+              outcome="failed" if response.status_code >= 400 else "success",
+              error_code=getattr(request.state, "error_code", None),
+              status=response.status_code)
+        return response
+
     application.add_exception_handler(ToolError, tool_error_handler)
     application.add_exception_handler(RequestValidationError, validation_exception_handler)
     application.add_exception_handler(HTTPException, http_error_handler)

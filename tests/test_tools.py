@@ -52,7 +52,7 @@ class FakeJobRepository:
     def __init__(self):
         self.items = {}
 
-    def add(self, job, *, room_id=None, topic=None):
+    def add(self, job, *, room_id=None, topic=None, correlation_id=None):
         self.items[job.id] = job
 
     def get(self, job_id):
@@ -73,7 +73,7 @@ class FakeJobRepository:
                 return job
         return None
 
-    def reschedule(self, job, *, start_at, end_at):
+    def reschedule(self, job, *, start_at, end_at, correlation_id=None):
         # в текущей модели Job сам хранит время и меняет его в
         pass
 
