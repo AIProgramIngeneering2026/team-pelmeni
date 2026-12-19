@@ -199,6 +199,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Internal Server Error
+  /health/live:
+    get:
+      tags:
+      - health
+      summary: Liveness
+      description: Процесс обслуживает HTTP. БД и внешние поставщики не вызываются.
+      operationId: liveness_health_live_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+  /health/ready:
+    get:
+      tags:
+      - health
+      summary: Readiness
+      description: Проверяем обязательную БД заново на каждом запросе, без кеша отказов.
+      operationId: readiness_health_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+        '503':
+          description: Хранилище недоступно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
 components:
   schemas:
     CreateBookingRequest:
@@ -283,6 +317,19 @@ components:
       - code
       - message
       title: ErrorDetail
+    HealthStatus:
+      properties:
+        status:
+          type: string
+          enum:
+          - alive
+          - ready
+          - not_ready
+          title: Status
+      type: object
+      required:
+      - status
+      title: HealthStatus
     Job:
       properties:
         id:

@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException
 
+from api.health import ReadinessCheck, router as health_router
 from pelmeni.dispatcher import Dispatcher, ErrorDetail as DomainDetail, ToolError
 from pelmeni.events import event
 from pelmeni.job import JobState  # Импортируем статусы из вашего домена
@@ -180,9 +181,11 @@ async def get_job_result(job_id: UUID, request: Request):
     return {"job": item, "result": item}
 
 
-def create_app(runner: Dispatcher | None = None) -> FastAPI:
+def create_app(runner: Dispatcher | None = None, *,
+               readiness_check: ReadinessCheck | None = None) -> FastAPI:
     """Отдельный экземпляр приложения и зависимостей для каждого запуска."""
     application = FastAPI(title="RoomBook API", version="1.0.0")
+    application.state.readiness_check = readiness_check
     if runner is not None:
         application.state.dispatcher = runner
 
@@ -208,6 +211,7 @@ def create_app(runner: Dispatcher | None = None) -> FastAPI:
     application.add_exception_handler(HTTPException, http_error_handler)
     application.add_exception_handler(Exception, internal_error_handler)
     application.include_router(router)
+    application.include_router(health_router)
     return application
 
 
