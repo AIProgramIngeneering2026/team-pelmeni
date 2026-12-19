@@ -17,6 +17,7 @@ from pelmeni.tools import (
 
 # Импортируем то, что реально существует
 from storage.db import SqliteUnitOfWork
+from storage.health import SqliteReadinessCheck
 from storage.migrations import upgrade
 from storage.proxy import JobsProxy, RoomsProxy
 
@@ -26,7 +27,7 @@ from api.app import create_app
 def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
     """Собирает Dispatcher с SQLite-хранилищем."""
     path = Path(db_path or os.environ.get("ROOMBOOK_DB", "roombook.sqlite3"))
-    
+
     # 1. Прогоняем миграции (создаем таблицы, если их нет)
     upgrade(path)
 
@@ -55,4 +56,5 @@ def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
 
 def build_app():
     """Миграции и сборка выполняются при запуске, а не при импорте."""
-    return create_app(build_dispatcher())
+    path = Path(os.environ.get("ROOMBOOK_DB", "roombook.sqlite3")).resolve()
+    return create_app(build_dispatcher(path), readiness_check=SqliteReadinessCheck(path))

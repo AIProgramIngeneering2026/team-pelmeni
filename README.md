@@ -234,3 +234,9 @@ python -c "from pathlib import Path; import yaml; from api.app import app; Path(
 **Важно:** обязательность проверки включается администратором в настройках
 GitHub. Этот PR не включает её автоматически; до активации защиты зелёный
 workflow сам по себе не закрывает пункт 5.5.
+
+
+## Состояние сервиса — практика 7.3
+
+`GET /health/live` — liveness (200), `GET /health/ready` — readiness (200/503).
+[Правила проб, запуск, проверки и зависимость от серверного хранилища 7.4](docs/health.md).
