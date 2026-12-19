@@ -5,7 +5,8 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 config = context.config
-if config.config_file_name is not None:
+# Внутри сервиса не заменяем настройки журнала приложения.
+if config.cmd_opts is not None and config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 

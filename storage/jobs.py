@@ -72,13 +72,13 @@ class SqliteJobRepository:
             raise RuntimeError("optimistic lock failed")
         self._history(job.id, previous["state"], job.state.value, reason, correlation_id)
 
-    def reschedule(self, job, *, start_at, end_at):
+    def reschedule(self, job, *, start_at, end_at, correlation_id=None):
         self._c.execute(
             "UPDATE bookings SET start_at=?, end_at=?, room_id=?, version=version+1, updated_at=? WHERE id=?",
             (_iso(start_at), _iso(end_at), str(job.room_id),
              _iso(datetime.now(timezone.utc)), str(job.id)),
         )
-        self._history(job.id, job.state.value, job.state.value, "rescheduled", None)
+        self._history(job.id, job.state.value, job.state.value, "rescheduled", correlation_id)
 
     def _history(self, job_id, from_state, to_state, reason, correlation_id):
         self._c.execute(

@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
+
+from .events import event
 
 from .registry import Registry, RegistryError
 from .tool import ToolContext, ToolResult
@@ -114,6 +116,14 @@ class Dispatcher:
 
         # Хранилище ключей и операция используют ту же транзакцию.
         record = None
+        job_id = request.get("id")
+        started = False
+
+        def log_failure(code):
+            event("job.finished" if started else "operation.rejected",
+                  operation, context.correlation_id, job_id=job_id,
+                  outcome="failed", error_code=code)
+
         try:
             with self._uow_factory() as uow:
                 store = self._idempotency or getattr(uow, "idempotency", None)
@@ -125,13 +135,28 @@ class Dispatcher:
                     )
                     if record.state == "DONE":
                         uow.commit()
-                        return DispatchResult(data=record.result_data, replayed=True)
+                        data = record.result_data
+                        if isinstance(data, Mapping) and "id" in data:
+                            try:
+                                job_id = UUID(str(data["id"]))
+                            except ValueError:
+                                job_id = None
+                        event("operation.replayed", operation, context.correlation_id,
+                              job_id=job_id, outcome="replayed")
+                        return DispatchResult(data=data, replayed=True)
                     if record.state in ("IN_PROGRESS", "REUSED"):
                         code = ("REQUEST_IN_PROGRESS" if record.state == "IN_PROGRESS"
                                 else "IDEMPOTENCY_KEY_REUSED")
                         raise ToolError(code, "Ключ уже используется: повторите запрос позже или выберите новый ключ.",
                                         [ErrorDetail("header.Idempotency-Key", code,
                                                      "Ключ связан с другим или выполняющимся запросом.")])
+                # Резервируем ID после проверки ключа: повтор не начинает новую Job.
+                if getattr(tool, "creates_job", False):
+                    job_id = uuid4()
+                    context = replace(context, new_job_id=job_id)
+                event("job.started", operation, context.correlation_id,
+                      job_id=job_id, outcome="started")
+                started = True
                 result: ToolResult = tool.execute(request, context)
                 if record is not None:
                     store.complete(record, result.data)
@@ -140,15 +165,18 @@ class Dispatcher:
             # Доменная ошибка: изменение не сохраняется.
             if record is not None and self._idempotency is not None:
                 self._idempotency.fail(record)
+            log_failure(exc.code)
             exc.correlation_id = context.correlation_id
             raise
         except RegistryError as exc:  # на случай, если Tool выбросит
             if record is not None and self._idempotency is not None:
                 self._idempotency.fail(record)
+            log_failure(exc.code)
             raise self._to_tool_error(exc, context) from None
         except Exception as exc:  # падение Tool
             if record is not None and self._idempotency is not None:
                 self._idempotency.fail(record)
+            log_failure("INTERNAL_ERROR")
             raise ToolError(
                 code="INTERNAL_ERROR",
                 message="Внутренняя ошибка при выполнении операции.",
@@ -156,6 +184,8 @@ class Dispatcher:
                 correlation_id=context.correlation_id,
             ) from exc
 
+        event("job.finished", operation, context.correlation_id,
+              job_id=job_id, outcome="success")
         return DispatchResult(data=result.data)
 
     # -- вспомогательное --
