@@ -21,3 +21,21 @@ class SqliteReadinessCheck:
                     connection.execute(f"SELECT 1 FROM {table} LIMIT 0")
             finally:
                 connection.rollback()
+
+
+class PostgresReadinessCheck:
+    def __init__(self, url):
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+        self.engine = create_engine(url, poolclass=NullPool,
+                                    connect_args={"connect_timeout": 2})
+
+    def __call__(self):
+        from sqlalchemy import text
+        with self.engine.connect() as connection:
+            with connection.begin():
+                connection.execute(text("SET LOCAL statement_timeout = '1s'"))
+                connection.execute(text("SET LOCAL lock_timeout = '500ms'"))
+                # Acquire write-capable locks without changing rows.
+                connection.execute(text("LOCK TABLE bookings, rooms, booking_history, "
+                                        "idempotency_keys, notifications IN ROW EXCLUSIVE MODE NOWAIT"))
