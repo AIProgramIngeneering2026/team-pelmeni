@@ -22,7 +22,7 @@ def _raw_db(db_path=None):
 
 
 def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
-    from storage.proxy import JobsProxy, RoomsProxy
+    from storage.proxy import JobsProxy, RoomsProxy, SuggestionsProxy
     raw = _raw_db(db_path)
     upgrade(raw)
     uow_factory = make_uow_factory(raw)
