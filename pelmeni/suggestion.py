@@ -9,6 +9,8 @@ ALLOWED_ACTIONS = frozenset({
     "suggest_alternative_room",
     "check_external_status",
     "manual_review",
+    "check_rebooking_need",
+    "close_review",
 })
 
 ALLOWED_DECISIONS = frozenset({"ACCEPT", "REJECT"})
