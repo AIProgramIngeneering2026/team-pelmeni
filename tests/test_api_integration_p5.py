@@ -165,7 +165,7 @@ def test_migrations_when_database_empty_create_schema_seed_and_preserve_booking(
     upgrade(path)
     # Assert
     with sqlite3.connect(path) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0002"
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0003"
         assert db.execute("SELECT id, capacity, is_available FROM rooms").fetchall() == [(ROOM, 8, 1)]
         assert db.execute("SELECT count(*) FROM bookings").fetchone()[0] == 0
     with TestClient(create_app(build_dispatcher(path))) as client:
