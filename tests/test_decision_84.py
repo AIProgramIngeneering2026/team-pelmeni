@@ -110,6 +110,7 @@ def test_comment_must_be_nonempty(tmp_path):
 
 def test_decision_survives_restart(tmp_path):
     path = tmp_path / "restart.sqlite3"
+    upgrade(path)
     actor = uuid4()
     job_id = _make_completed_job(path, actor)
     sid = _insert_suggestion(path, job_id)
@@ -132,3 +133,68 @@ def test_decision_survives_restart(tmp_path):
         assert data["decision"]["decision"] == "REJECT"
         assert data["decision"]["comment"] == "Не согласен"
         assert data["decision"]["decided_at"] == saved["decided_at"]
+
+
+@pytest.mark.parametrize('backend', ['sqlite', 'postgres'])
+def test_suggestion_repository_works_with_shared_uow_adapter(tmp_path, backend):
+    import os
+    from uuid import UUID
+    from storage.db import make_uow_factory
+    if backend == 'postgres':
+        target = os.environ.get('ROOMBOOK_TEST_DB_URL')
+        if not target:
+            pytest.skip('PostgreSQL test database is not configured')
+    else:
+        target = tmp_path / 'compatible.sqlite3'
+    dispatcher = build_dispatcher(target)
+    owner = uuid4()
+    from pelmeni.tool import ToolContext
+    context = ToolContext(owner, False, uuid4())
+    now = datetime.now(timezone.utc)
+    start = now + timedelta(days=1000, seconds=uuid4().int % 100000000)
+    booking = dispatcher.dispatch('create_booking', {
+        'room_id': UUID(ROOM), 'start_at': start, 'end_at': start + timedelta(hours=1), 'topic': '8.4 integration'
+    }, context).data
+    job_id = UUID(booking['id'])
+    dispatcher.dispatch('cancel_booking', {'id': job_id}, context)
+    factory = make_uow_factory(target)
+    with factory() as uow:
+        before = uow.jobs.get(job_id)
+        # Same action and evidence format returned by the Tool in PR #43.
+        suggestion = Suggestion.create(job_id=job_id, attempt=1,
+            action='check_rebooking_need', reason='Check whether rebooking is needed',
+            evidence=[{'field':'state','value':'CANCELLED'}], confidence=0.9, now=now)
+        uow.suggestions.add(suggestion)
+        assert uow.suggestions.get_by_job(job_id).action == suggestion.action
+        uow.commit()
+    fresh = build_dispatcher(target)
+    first = fresh.dispatch('decide_suggestion', {'suggestion_id': suggestion.id,
+        'decision': 'ACCEPT', 'comment': 'Reviewed'}, context).data
+    replay = fresh.dispatch('decide_suggestion', {'suggestion_id': suggestion.id,
+        'decision': 'ACCEPT', 'comment': 'Reviewed'}, context).data
+    assert replay == first
+    with factory() as uow:
+        assert uow.jobs.get(job_id).state == before.state
+        assert uow.suggestions.get(suggestion.id).status == 'DECIDED'
+        assert uow.suggestions.get_decision(suggestion.id).comment == 'Reviewed'
+
+
+def test_validated_pr43_answer_can_be_saved_without_changing_job(tmp_path):
+    advisor_module = pytest.importorskip('pelmeni.advisor')
+    mock_module = pytest.importorskip('adapters.mock_advisor')
+    from pelmeni.tool import ToolContext
+    path = tmp_path / 'advisor-compat.sqlite3'
+    build_dispatcher(path)
+    owner = uuid4()
+    job_id = _make_completed_job(path, owner)
+    context = ToolContext(owner, False, uuid4())
+    with SqliteUnitOfWork(path) as uow:
+        validated = advisor_module.AdviseBookingTool(uow.jobs,
+            mock_module.MockAdviseBookingTool()).execute({'id': job_id}, context).data
+        suggestion = Suggestion.create(job_id=job_id, attempt=1,
+            now=datetime.now(timezone.utc), **validated)
+        uow.suggestions.add(suggestion)
+        uow.commit()
+    with SqliteUnitOfWork(path) as uow:
+        assert uow.suggestions.get_by_job(job_id).action == 'close_review'
+        assert uow.jobs.get(job_id).state.value == 'COMPLETED'
