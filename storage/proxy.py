@@ -32,3 +32,25 @@ class RoomsProxy:
 
     def list_available(self):
         return current().rooms.list_available()
+        
+class SuggestionsProxy:
+    def __init__(self):
+        pass
+    def add(self, s):
+        from storage.current import current
+        return current().suggestions.add(s)
+    def get(self, sid):
+        from storage.current import current
+        return current().suggestions.get(sid)
+    def get_by_job(self, job_id, attempt=1):
+        from storage.current import current
+        return current().suggestions.get_by_job(job_id, attempt)
+    def add_decision(self, d):
+        from storage.current import current
+        return current().suggestions.add_decision(d)
+    def get_decision(self, sid):
+        from storage.current import current
+        return current().suggestions.get_decision(sid)
+    def mark_decided(self, sid):
+        from storage.current import current
+        return current().suggestions.mark_decided(sid)
