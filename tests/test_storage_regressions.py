@@ -124,7 +124,7 @@ def test_migrations_create_empty_database_and_are_repeatable_from_other_cwd(tmp_
     with sqlite3.connect(path) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"bookings", "booking_history", "idempotency_keys", "rooms", "notifications", "alembic_version"} <= tables
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0002"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0003"
 
 
 def test_same_key_is_scoped_to_actor(setup):
