@@ -49,16 +49,13 @@ class SuggestionRepository:
     def _c(self):
         return self._uow._conn
 
-    def _is_pg(self) -> bool:
-        return hasattr(self._c, "execute") and not hasattr(self._c, "cursor")
-
     def _exec(self, sql: str, params: dict):
-        if self._is_pg():
-            return self._c.execute(text(sql), params)
-        sql_q = sql
-        for name in params:
-            sql_q = sql_q.replace(f":{name}", "?")
-        return self._c.execute(sql_q, tuple(params.values()))
+        # SQLite accepts named parameters directly. PostgreSQL repositories
+        # use the SQLAlchemy connection wrapped by the shared UoW adapter.
+        from storage.db import SqlAlchemyConnection
+        if isinstance(self._c, SqlAlchemyConnection):
+            return self._c.connection.execute(text(sql), params).mappings()
+        return self._c.execute(sql, params)
 
     def add(self, s: Suggestion) -> None:
         self._exec(
