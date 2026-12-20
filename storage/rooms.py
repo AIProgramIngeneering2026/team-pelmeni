@@ -3,7 +3,7 @@ from uuid import UUID
 
 class _Room:
     """Внутренний класс, который превращает строку из БД в объект комнаты.
-    
+
     Он нужен, чтобы Tool'ы могли обращаться к room.capacity и room.equipment,
     как того требует контракт (Protocol Room в tools.py).
     """

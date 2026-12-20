@@ -22,6 +22,20 @@ jobs:
     name: pytest
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: roombook_test
+          POSTGRES_USER: roombook
+          POSTGRES_PASSWORD: roombook_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U roombook -d roombook_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      ROOMBOOK_TEST_DB_URL: postgresql+psycopg://roombook:roombook_test@localhost:5432/roombook_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
