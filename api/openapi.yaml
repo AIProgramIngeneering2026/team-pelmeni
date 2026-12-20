@@ -199,6 +199,197 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Internal Server Error
+  /jobs/{job_id}/suggestion:
+    post:
+      summary: Request Suggestion
+      description: Запросить анализ завершённого Job. Реализация — пункт 8.2–8.3.
+      operationId: request_suggestion_jobs__job_id__suggestion_post
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuggestionOut'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+    get:
+      summary: Read Suggestion
+      description: Прочитать предложение и (если есть) решение по ID задания.
+      operationId: read_suggestion_jobs__job_id__suggestion_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuggestionWithDecision'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+  /suggestions/{suggestion_id}/decision:
+    post:
+      summary: Decide
+      description: Принять или отклонить предложение с обязательным комментарием.
+      operationId: decide_suggestions__suggestion_id__decision_post
+      parameters:
+      - name: suggestion_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Suggestion Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionOut'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Bad Request
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Entity
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
   /health/live:
     get:
       tags:
@@ -260,6 +451,54 @@ components:
       - end_at
       - topic
       title: CreateBookingRequest
+    DecisionIn:
+      properties:
+        decision:
+          type: string
+          title: Decision
+        comment:
+          type: string
+          title: Comment
+      additionalProperties: false
+      type: object
+      required:
+      - decision
+      - comment
+      title: DecisionIn
+    DecisionOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        suggestion_id:
+          type: string
+          format: uuid
+          title: Suggestion Id
+        decision:
+          type: string
+          title: Decision
+        comment:
+          type: string
+          title: Comment
+        decided_at:
+          type: string
+          format: date-time
+          title: Decided At
+        correlation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Correlation Id
+      type: object
+      required:
+      - id
+      - suggestion_id
+      - decision
+      - comment
+      - decided_at
+      title: DecisionOut
     Error:
       properties:
         error:
@@ -379,3 +618,62 @@ components:
       - CANCELLED
       - COMPLETED
       title: JobState
+    SuggestionOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        job_id:
+          type: string
+          format: uuid
+          title: Job Id
+        attempt:
+          type: integer
+          title: Attempt
+        action:
+          type: string
+          title: Action
+        reason:
+          type: string
+          title: Reason
+        evidence:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Evidence
+        confidence:
+          type: number
+          title: Confidence
+        status:
+          type: string
+          title: Status
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - job_id
+      - attempt
+      - action
+      - reason
+      - evidence
+      - confidence
+      - status
+      - created_at
+      title: SuggestionOut
+    SuggestionWithDecision:
+      properties:
+        suggestion:
+          $ref: '#/components/schemas/SuggestionOut'
+        decision:
+          anyOf:
+          - $ref: '#/components/schemas/DecisionOut'
+          - type: 'null'
+      type: object
+      required:
+      - suggestion
+      title: SuggestionWithDecision
