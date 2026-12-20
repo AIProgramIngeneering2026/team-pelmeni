@@ -8,6 +8,8 @@ from pelmeni.dispatcher import Dispatcher
 from pelmeni.registry import Registry
 from pelmeni.tools import (CancelBookingTool, ConfirmBookingTool, CreateBookingTool,
                            ListOwnBookingsTool, GetOwnBookingTool, RescheduleBookingTool)
+from pelmeni.decision_tools import GetSuggestionTool, DecideSuggestionTool
+
 from storage.db import make_uow_factory
 from storage.health import SqliteReadinessCheck, PostgresReadinessCheck
 from storage.migrations import upgrade
@@ -33,6 +35,8 @@ def build_dispatcher(db_path: str | Path | None = None) -> Dispatcher:
     registry.register("get_own_booking", GetOwnBookingTool(jobs_proxy))
     registry.register("list_own_bookings", ListOwnBookingsTool(jobs_proxy))
     registry.register("reschedule_booking", RescheduleBookingTool(jobs_proxy, rooms_proxy, clock))
+    registry.register("get_suggestion", GetSuggestionTool(jobs_proxy, SuggestionsProxy()))
+    registry.register("decide_suggestion", DecideSuggestionTool(jobs_proxy, SuggestionsProxy()))
     return Dispatcher(registry=registry, uow_factory=uow_factory)
 
 
