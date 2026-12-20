@@ -222,7 +222,6 @@ python -m pytest -q tests/test_sms_integration_fake.py
 python -c "from pathlib import Path; import yaml; from api.app import app; Path('api/openapi.yaml').write_text(yaml.safe_dump(app.openapi(), allow_unicode=True, sort_keys=False), encoding='utf-8')"
 ```
 
-
 ## CI — практика 5.5
 
 Для каждого PR GitHub Actions запускает обязательный кандидат `pytest`
@@ -240,3 +239,48 @@ workflow сам по себе не закрывает пункт 5.5.
 
 `GET /health/live` — liveness (200), `GET /health/ready` — readiness (200/503).
 [Правила проб, запуск, проверки и зависимость от серверного хранилища 7.4](docs/health.md).
+
+
+## Запуск
+
+```bash
+docker compose up --build
+```
+
+Первый запуск может занять несколько минут из-за загрузки `python:3.12-slim`.
+
+Проверка готовности:
+
+```bash
+curl -i http://localhost:8000/health/live
+curl -i http://localhost:8000/health/ready
+```
+
+Ожидается `200 {"status":"alive"}` и `200 {"status":"ready"}`. В PowerShell
+используйте `curl.exe`; в cmd — `curl`.
+
+Тесты:
+
+```bash
+python -m pip install -r requirements.txt
+python scripts/check_coverage.py
+```
+
+Ожидается: все тесты проходят, единственный `xfailed` — известный Н40
+(`X-Actor-Id`), покрытие `pelmeni` ≥ 85%, `api` ≥ 70%.
+
+Остановка:
+
+```bash
+docker compose down
+```
+
+Пример конфигурации без секретов — `.env.example`.
+
+## Воспроизведение отказа внешней зависимости
+
+Отказ SMS-провайдера по тайм-ауту воспроизводится тестом
+`tests/test_sms_timeout.py::test_retry_timeout_marks_unknown_and_keeps_booking`.
+
+```bash
+python -m pytest -q tests/test_sms_timeout.py -k retry_timeout

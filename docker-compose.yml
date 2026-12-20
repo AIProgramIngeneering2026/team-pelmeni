@@ -2,13 +2,13 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_DB: roombook
-      POSTGRES_USER: roombook
-      POSTGRES_PASSWORD: roombook
+      POSTGRES_DB: ${POSTGRES_DB:-roombook}
+      POSTGRES_USER: ${POSTGRES_USER:-roombook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-roombook}
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U roombook -d roombook"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-roombook} -d ${POSTGRES_DB:-roombook}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -16,9 +16,10 @@ services:
   app:
     build: .
     environment:
-      ROOMBOOK_DB_URL: postgresql+psycopg://roombook:roombook@db:5432/roombook
+      ROOMBOOK_DB_URL: ${ROOMBOOK_DB_URL:-postgresql+psycopg://roombook:roombook@db:5432/roombook}
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "8000:8000"
+    restart: on-failure
