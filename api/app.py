@@ -78,6 +78,13 @@ _STATUS = {
     "NOT_FOUND": 404,
     "FORBIDDEN": 403,
     "INTERNAL_ERROR": 500,
+    "SUGGESTION_NOT_FOUND": 404,
+    "DECISION_NOT_FOUND": 404,
+    "JOB_NOT_FINISHED": 409,
+    "DECISION_CONFLICT": 409,
+    "SUGGESTION_REQUIRED": 409,
+    "EMPTY_COMMENT": 422,
+    "INVALID_DECISION": 422,
 }
 
 
@@ -179,7 +186,68 @@ async def get_job_result(job_id: UUID, request: Request):
     ctx = _context(request)
     item = _dispatch(request, "get_own_booking", {"id": job_id}, ctx).data
     return {"job": item, "result": item}
+    
+class SuggestionOut(BaseModel):
+    id: UUID
+    job_id: UUID
+    attempt: int
+    action: str
+    reason: str
+    evidence: list[dict]
+    confidence: float
+    status: str
+    created_at: datetime
 
+class DecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: str
+    comment: str
+
+class DecisionOut(BaseModel):
+    id: UUID
+    suggestion_id: UUID
+    decision: str
+    comment: str
+    decided_at: datetime
+    correlation_id: Optional[UUID] = None
+
+class SuggestionWithDecision(BaseModel):
+    suggestion: SuggestionOut
+    decision: Optional[DecisionOut] = None
+
+
+@router.post("/jobs/{job_id}/suggestion", response_model=SuggestionOut,
+             responses=ERROR_RESPONSES)
+async def request_suggestion(job_id: UUID, request: Request):
+    """Запросить анализ завершённого Job. Реализация — пункт 8.2–8.3."""
+    ctx = _context(request)
+    result = _dispatch(request, "request_suggestion", {"job_id": job_id}, ctx)
+    return result.data
+
+
+@router.get("/jobs/{job_id}/suggestion", response_model=SuggestionWithDecision,
+            responses=ERROR_RESPONSES)
+async def read_suggestion(job_id: UUID, request: Request):
+    """Прочитать предложение и (если есть) решение по ID задания."""
+    ctx = _context(request)
+    result = _dispatch(request, "get_suggestion", {"job_id": job_id}, ctx)
+    return result.data
+
+
+@router.post("/suggestions/{suggestion_id}/decision", response_model=DecisionOut,
+             responses=ERROR_RESPONSES)
+async def decide(suggestion_id: UUID, payload: DecisionIn, request: Request):
+    """Принять или отклонить предложение с обязательным комментарием."""
+    ctx = _context(request)
+    result = _dispatch(
+        request,
+        "decide_suggestion",
+        {"suggestion_id": suggestion_id,
+         "decision": payload.decision,
+         "comment": payload.comment},
+        ctx,
+    )
+    return result.data
 
 def create_app(runner: Dispatcher | None = None, *,
                readiness_check: ReadinessCheck | None = None) -> FastAPI:

@@ -19,11 +19,13 @@ class SqliteUnitOfWork:
         from storage.rooms import SqliteRoomRepository
         from storage.idempotency import SqliteIdempotencyStore
         from storage.notifications import SqliteNotificationRepository
+        from storage.suggestions import SuggestionRepository
 
         self.jobs = SqliteJobRepository(self._conn)
         self.rooms = SqliteRoomRepository(self._conn)
         self.idempotency = SqliteIdempotencyStore(self._conn)
         self.notifications = SqliteNotificationRepository(self._conn)
+        self.suggestions = SuggestionRepository(self)
 
     def __enter__(self) -> "SqliteUnitOfWork":
         try:
@@ -98,6 +100,7 @@ class PostgresUnitOfWork:
         from storage.rooms import SqliteRoomRepository
         from storage.idempotency import SqliteIdempotencyStore
         from storage.notifications import SqliteNotificationRepository
+        from storage.suggestions import SuggestionRepository
         self._raw = self._engine.connect()
         try:
             self._tx = self._raw.begin()
@@ -112,6 +115,7 @@ class PostgresUnitOfWork:
             self.idempotency = SqliteIdempotencyStore(self._conn)
             self.notifications = SqliteNotificationRepository(self._conn)
             self._token = set_current(self)
+            self.suggestions = SuggestionRepository(self)
             return self
         except BaseException:
             self._raw.close()
