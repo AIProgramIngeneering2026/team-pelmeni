@@ -12,7 +12,8 @@ if not logger.handlers:
 
 
 def event(name: str, operation: str, correlation_id: UUID, *,
-          job_id: UUID | None = None, outcome: str, error_code: str | None = None,
+          job_id: UUID | None = None, suggestion_id: UUID | None = None,
+          outcome: str, error_code: str | None = None,
           status: int | None = None) -> None:
     level = logging.INFO
     if error_code or (status and status >= 400):
@@ -26,7 +27,9 @@ def event(name: str, operation: str, correlation_id: UUID, *,
         "event": name,
         "operation": operation,
         "correlation_id": str(correlation_id),
-        "job_id": str(job_id) if isinstance(job_id, UUID) else None,
+        "job_id": str(job_id) if isinstance(job_id, UUID) else (str(job_id) if isinstance(job_id, str) else None),
+        "suggestion_id": str(suggestion_id) if isinstance(suggestion_id, UUID) else (
+            str(suggestion_id) if isinstance(suggestion_id, str) else None),
         "outcome": outcome,
     }
     if error_code:

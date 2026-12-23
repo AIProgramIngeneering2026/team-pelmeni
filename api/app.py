@@ -85,11 +85,13 @@ _STATUS = {
     "SUGGESTION_REQUIRED": 409,
     "EMPTY_COMMENT": 422,
     "INVALID_DECISION": 422,
+    "INVALID_ADVICE": 502,
+    "ADVISOR_TIMEOUT": 504,
 }
 
 
 def _error_response(request: Request, exc: ToolError, status: int) -> JSONResponse:
-    if status >= 500:
+    if status >= 500 and exc.code not in ("INVALID_ADVICE", "ADVISOR_TIMEOUT"):
         exc = ToolError("INTERNAL_ERROR", "Внутренняя ошибка сервиса.",
                         correlation_id=request.state.correlation_id)
     request.state.error_code = exc.code
@@ -116,7 +118,7 @@ def _context(request: Request) -> ToolContext:
 def _dispatch(request: Request, operation, data, ctx, **kwargs):
     runner = getattr(request.app.state, "dispatcher", None) or dispatcher
     request.state.operation = operation
-    request.state.job_id = data.get("id")
+    request.state.job_id = data.get("id") or data.get("job_id")
     if runner is None:
         raise ToolError("INTERNAL_ERROR", "Dispatcher не настроен.")
     return runner.dispatch(operation, data, ctx, **kwargs)
@@ -206,6 +208,7 @@ class DecisionIn(BaseModel):
 class DecisionOut(BaseModel):
     id: UUID
     suggestion_id: UUID
+    job_id: Optional[UUID] = None
     decision: str
     comment: str
     decided_at: datetime
@@ -216,11 +219,11 @@ class SuggestionWithDecision(BaseModel):
     decision: Optional[DecisionOut] = None
 
 
-@router.post("/jobs/{job_id}/suggestion", response_model=SuggestionOut,
+@router.post("/jobs/{job_id}/suggestion", response_model=SuggestionWithDecision,
              responses=ERROR_RESPONSES)
 async def request_suggestion(job_id: UUID, request: Request):
-    """Запросить анализ завершённого Job. Реализация — пункт 8.2–8.3."""
     ctx = _context(request)
+    request.state.job_id = job_id
     result = _dispatch(request, "request_suggestion", {"job_id": job_id}, ctx)
     return result.data
 
@@ -237,17 +240,18 @@ async def read_suggestion(job_id: UUID, request: Request):
 @router.post("/suggestions/{suggestion_id}/decision", response_model=DecisionOut,
              responses=ERROR_RESPONSES)
 async def decide(suggestion_id: UUID, payload: DecisionIn, request: Request):
-    """Принять или отклонить предложение с обязательным комментарием."""
     ctx = _context(request)
+    request.state.suggestion_id = suggestion_id
     result = _dispatch(
-        request,
-        "decide_suggestion",
+        request, "decide_suggestion",
         {"suggestion_id": suggestion_id,
          "decision": payload.decision,
          "comment": payload.comment},
         ctx,
     )
+    request.state.job_id = result.data.get("job_id")
     return result.data
+
 
 def create_app(runner: Dispatcher | None = None, *,
                readiness_check: ReadinessCheck | None = None) -> FastAPI:
@@ -269,6 +273,7 @@ def create_app(runner: Dispatcher | None = None, *,
         response.headers["X-Correlation-ID"] = str(cid)
         event("http.finished", getattr(request.state, "operation", "http"), cid,
               job_id=getattr(request.state, "job_id", None),
+              suggestion_id=getattr(request.state, "suggestion_id", None),
               outcome="failed" if response.status_code >= 400 else "success",
               error_code=getattr(request.state, "error_code", None),
               status=response.status_code)

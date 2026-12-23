@@ -63,7 +63,8 @@ class SuggestionRepository:
                (id, job_id, attempt, action, reason, evidence_json,
                 confidence, status, created_at, correlation_id)
                VALUES (:id, :job_id, :attempt, :action, :reason, :evidence_json,
-                       :confidence, :status, :created_at, :correlation_id)""",
+                       :confidence, :status, :created_at, :correlation_id)
+               ON CONFLICT (job_id, attempt) DO NOTHING""",
             dict(
                 id=str(s.id),
                 job_id=str(s.job_id),

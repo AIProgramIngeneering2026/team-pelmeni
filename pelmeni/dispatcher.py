@@ -116,7 +116,7 @@ class Dispatcher:
 
         # Хранилище ключей и операция используют ту же транзакцию.
         record = None
-        job_id = request.get("id")
+        job_id = request.get("id") or request.get("job_id")
         started = False
 
         def log_failure(code):
@@ -184,8 +184,7 @@ class Dispatcher:
                 correlation_id=context.correlation_id,
             ) from exc
 
-        event("job.finished", operation, context.correlation_id,
-              job_id=job_id, outcome="success")
+        event("job.finished", operation, context.correlation_id, job_id=job_id, outcome="success")
         return DispatchResult(data=result.data)
 
     # -- вспомогательное --

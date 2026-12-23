@@ -284,3 +284,73 @@ docker compose down
 
 ```bash
 python -m pytest -q tests/test_sms_timeout.py -k retry_timeout
+```
+
+
+## Демонстрация с mock-агентом (8.x)
+
+Mock-агент локальный: без LLM, сети и личных ключей. Он возвращает
+подготовленный совет для завершённой брони (`CANCELLED` или `COMPLETED`),
+код проверяет ответ перед сохранением.
+
+Запуск из чистого клона:
+
+```bash
+git clone https://github.com/AIProgramIngeneering2026/team-pelmeni.git roombook-clean
+cd roombook-clean
+docker compose up --build
+```
+
+Проверка готовности:
+
+```bash
+curl -i http://localhost:8000/health/live
+curl -i http://localhost:8000/health/ready
+```
+
+Ожидается `200 {"status":"alive"}` и `200 {"status":"ready"}`.
+В PowerShell используйте `curl.exe`, в cmd — `curl`.
+
+Демонстрация сценария:
+
+```bash
+# 1. Создать бронь (пример; подставьте свои UUID и время)
+curl -X POST http://localhost:8000/jobs \
+  -H "X-Actor-Id: <actor-uuid>" \
+  -H "Idempotency-Key: demo-1" \
+  -H "Content-Type: application/json" \
+  -d '{"room_id":"00000000-0000-0000-0000-0000000000aa","start_at":"2026-12-27T10:00:00+00:00","end_at":"2026-12-27T11:00:00+00:00","topic":"demo"}'
+
+# 2. Завершить бронь (confirm + complete) или использовать завершённую бронь из теста
+
+# 3. Запросить анализ завершённой брони
+curl -X POST http://localhost:8000/jobs/<job_id>/suggestion \
+  -H "X-Actor-Id: <actor-uuid>"
+
+# 4. Прочитать совет и решение
+curl http://localhost:8000/jobs/<job_id>/suggestion \
+  -H "X-Actor-Id: <actor-uuid>"
+
+# 5. Записать решение оператора
+curl -X POST http://localhost:8000/suggestions/<suggestion_id>/decision \
+  -H "X-Actor-Id: <actor-uuid>" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"ACCEPT","comment":"Сверю с провайдером"}'
+```
+
+Повтор с тем же выбором и комментарием возвращает сохранённое решение;
+другой выбор или комментарий — `409 DECISION_CONFLICT`.
+
+`POST /jobs/{job_id}/suggestion` возвращает `200` и при первой записи,
+и при повторе; идемпотентность обеспечивается уникальностью
+`job_suggestions(job_id, attempt)` и возвратом сохранённой карточки.
+
+Проверка журнала и отказов:
+
+```bash
+python -m pytest -q tests/test_journal_86.py -vv
+```
+
+Тест проверяет разные `correlation_id` у запроса анализа и решения,
+общий `job_id`, `suggestion_id`, отказ `INVALID_ADVICE` (`502`) и отсутствие
+секретов и текста комментария в журнале.
